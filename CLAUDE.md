@@ -372,8 +372,9 @@ per invitee; `seating_requests` holds clone planners' pending changes.
   `event_members.seating_access` (checkbox next to each planner on the Clones card, `PATCH
   /members/[memberId]`, owner-only); then they see the whole floor and every table's counts, but only
   their own clone's guests (other clones' guests are "+N from other clones", other clones' names never
-  sent), and can seat only into tables set aside for their clone (`seating_items.assembly_id`). Only the
-  owner creates/moves tables.
+  sent), and can seat into open tables (set aside for no clone) or ones set aside for their own clone —
+  never a table set aside for another clone (`tableOpenTo()` in `lib/seating.ts`, the one rule the
+  server and floor plan share; `seating_items.assembly_id`). Only the owner creates/moves tables.
 - **Approval** — a clone planner seating someone *with no table yet* applies at once; moving or
   unseating someone *already seated* becomes a `seating_requests` row instead (one pending per guest; a
   newer one withdraws the older). Only the **owner** approves/rejects (admins can't). Approval re-checks

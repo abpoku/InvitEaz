@@ -113,6 +113,13 @@ export function seatsFor(g: { rsvp_status: string | null; num_attending: number 
   return g.rsvp_status === "attending" ? Math.max(1, Number(g.num_attending) || 1) : 1;
 }
 
+/** Can a clone planner (assemblyId) seat their guests at this table? Open tables (set aside for no
+ * clone) and their own clone's tables — never a table set aside for a different clone. Owner/admin
+ * (assemblyId null) can use any table. The single rule both the server and the floor plan use. */
+export function tableOpenTo(table: { assembly_id: string | null }, assemblyId: string | null): boolean {
+  return !assemblyId || !table.assembly_id || table.assembly_id === assemblyId;
+}
+
 export type GuestWarning = "declined" | "maybe" | "no_response" | "other_clone";
 
 /** Why a seated guest needs a second look, or null. `table` is where they're seated. */

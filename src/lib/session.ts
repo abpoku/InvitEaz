@@ -61,7 +61,7 @@ export async function requireAssemblyScope(eventId: string) {
 
 /** Gates the Seating tab. Owner/admin: full edit (layout + seating anyone). Viewer: read-only. A
  * lead/co-planner only gets in when the owner turned on their seating_access, and is then confined
- * to their own clone's guests and the tables set aside for that clone; moving or unseating someone
+ * to their own clone's guests, at open tables or ones set aside for that clone; moving or unseating someone
  * already seated becomes a request the owner (`canApprove`) must approve. */
 export async function requireSeatingAccess(eventId: string) {
   const user = await getCurrentUser();

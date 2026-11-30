@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { cn, fullName } from "@/lib/utils";
 import {
   FIXTURE_SHAPES, LINE_SHAPES, STRUCTURE_TOOLS, TABLE_SHAPES, clampGroupDelta, cloneColor, guestWarning, nextTableNumber,
-  matchesGuestSearch, placeBelow, seatsFor, seatingOrder, GRID, HIDDEN_SEAT_COLOR, NO_CLONE_SEAT_COLOR, SEAT_COLOR, type Box, type SeatingGuest, type SeatingItem, type SeatingKind,
+  matchesGuestSearch, placeBelow, tableOpenTo, seatsFor, seatingOrder, GRID, HIDDEN_SEAT_COLOR, NO_CLONE_SEAT_COLOR, SEAT_COLOR, type Box, type SeatingGuest, type SeatingItem, type SeatingKind,
 } from "@/lib/seating";
 import type { ExportDoc } from "@/lib/table-export";
 import { Modal } from "@/components/Modal";
@@ -157,14 +157,14 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
       hiddenGuests: Math.max(0, usage.guests - here.length),
       pending: pendingTo.get(t.id) || 0,
       color: t.assembly_id ? (clone ? cloneColor(clone.index) : "#83879A") : null,
-      enabled: !!me?.canSeat && (!me.assemblyId || t.assembly_id === me.assemblyId),
+      enabled: !!me?.canSeat && tableOpenTo(t, me.assemblyId),
       warnings: here.filter((g) => guestWarning(g, t)).length,
     };
   }, [d, me, cloneById, pendingTo, guestsAt, seatColor, found]);
 
   const summary = useMemo(() => {
     const guests = d?.guests || [];
-    const inScope = isScoped ? tables.filter((t) => t.assembly_id === me!.assemblyId) : tables;
+    const inScope = tables.filter((t) => tableOpenTo(t, me?.assemblyId ?? null));
     const attending = guests.filter((g) => g.rsvp_status === "attending");
     const sizes = new Map<number, number>();
     for (const t of inScope) if (t.capacity) sizes.set(t.capacity, (sizes.get(t.capacity) || 0) + 1);
@@ -599,7 +599,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
     };
   };
   const byTable = (): ExportDoc => {
-    const visibleTables = [...tables].sort(byLabel).filter((t) => !isScoped || t.assembly_id === me!.assemblyId);
+    const visibleTables = [...tables].sort(byLabel).filter((t) => tableOpenTo(t, me!.assemblyId));
     const unseated = (d?.guests || []).filter((g) => !g.table_id && g.rsvp_status === "attending");
     return {
       title: "Seating — by table", context, fileBase: `${eventName}-seating-by-table`,
@@ -657,7 +657,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
             {me.canEditLayout
               ? "Lay out the room, then drag guests onto tables."
               : isScoped
-                ? "Seat your clone's guests at the tables set aside for you. Moving someone who already has a table needs the event owner's approval."
+                ? "Seat your clone's guests at any table that isn't set aside for another clone. Moving someone who already has a table needs the event owner's approval."
                 : "View-only: see the floor plan and who's sitting where."}
           </p>
         </div>

@@ -1,6 +1,6 @@
 import { query, queryOne, exec, transaction, type Tx } from "@/lib/db";
 import { newId, fullName } from "@/lib/utils";
-import { seatsFor, seatingOrder, type SeatingGuest, type SeatingItem, type SeatingKind } from "@/lib/seating";
+import { seatsFor, seatingOrder, tableOpenTo, type SeatingGuest, type SeatingItem, type SeatingKind } from "@/lib/seating";
 
 /** A refusal the route should pass straight back to the planner (capacity, scope, stale request). */
 export class SeatingError extends Error {
@@ -194,7 +194,8 @@ async function writeSeats(tx: Tx, eventId: string, guests: SeatingGuest[], table
 export interface SeatActor { email: string; assemblyId: string | null; }
 
 /** Seat (tableId) or unseat (null) guests. Owner/admin (assemblyId null): applied at once. A clone
- * planner: only their own clone's guests and tables set aside for their clone; seating someone with
+ * planner: only their own clone's guests, at open tables or ones set aside for their clone (never
+ * another clone's — `tableOpenTo`); seating someone with
  * no table yet applies at once, but moving/unseating someone already seated becomes a request. */
 export async function seatGuests(eventId: string, inviteeIds: string[], tableId: string | null, actor: SeatActor) {
   const result = await transaction(async (tx) => {
@@ -204,7 +205,7 @@ export async function seatGuests(eventId: string, inviteeIds: string[], tableId:
       if (tableId) {
         const [t] = await tx.query("SELECT assembly_id FROM seating_items WHERE id = ? AND event_id = ? AND kind = 'table'", [tableId, eventId]);
         if (!t) throw new SeatingError("That table no longer exists.", 404);
-        if (t.assembly_id !== actor.assemblyId) throw new SeatingError("That table isn't set aside for your clone. Ask the event owner to set it aside for you.", 403);
+        if (!tableOpenTo(t, actor.assemblyId)) throw new SeatingError("That table is set aside for another clone.", 403);
       }
     }
     const changing = guests.filter((g) => g.table_id !== tableId);
