@@ -9,6 +9,9 @@ interface Props {
   item: SeatingItem;
   canEditLayout: boolean;
   canSeat: boolean;
+  canManage: (g: SeatingGuest) => boolean;      // clone planners: only their own clone's guests
+  guestClone: (g: SeatingGuest) => string | null;
+  needsApproval: boolean;                       // co-planner: moves/unseats become owner requests
   clones: { id: string; name: string }[];
   isScoped: boolean;
   seated: SeatingGuest[];          // the guests at this table the viewer may see
@@ -29,7 +32,7 @@ interface Props {
 
 /** Details for the selected table/fixture: who's seated (with anything that needs a second look),
  * moves waiting on approval, and — for owner/admin — its name, size, shape, capacity and clone. */
-export function TableInspector({ item, canEditLayout, canSeat, clones, isScoped, seated, otherTables, guestsAt, canSwap, usage, incoming, tableLabel, onPatch, onDuplicate, onDelete, onUnseat, onMoveTo, onSwap, onClose }: Props) {
+export function TableInspector({ item, canEditLayout, canSeat, canManage, guestClone, needsApproval, clones, isScoped, seated, otherTables, guestsAt, canSwap, usage, incoming, tableLabel, onPatch, onDuplicate, onDelete, onUnseat, onMoveTo, onSwap, onClose }: Props) {
   const isTable = item.kind === "table";
   const line = LINE_SHAPES.has(item.shape);
   const isText = item.shape === "text";
@@ -41,8 +44,9 @@ export function TableInspector({ item, canEditLayout, canSeat, clones, isScoped,
   const hidden = usage.guests - seated.length;
   // Guests picked in the Seated list, for Unseat / Move / Swap. Anyone who has left the table drops out.
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const chosen = seated.filter((g) => picked.has(g.id));
-  const allPicked = seated.length > 0 && chosen.length === seated.length;
+  const mine = canSeat ? seated.filter(canManage) : [];
+  const chosen = mine.filter((g) => picked.has(g.id));
+  const allPicked = mine.length > 0 && chosen.length === mine.length;
   const [swapTable, setSwapTable] = useState<string | null>(null);
   const [swapWith, setSwapWith] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -85,9 +89,9 @@ export function TableInspector({ item, canEditLayout, canSeat, clones, isScoped,
         <div>
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs uppercase tracking-wide text-ink-faint">Seated</p>
-            {canSeat && seated.length > 1 && (
+            {mine.length > 1 && (
               <label className="inline-flex items-center gap-1.5 text-xs text-ink-soft cursor-pointer">
-                <input type="checkbox" checked={allPicked} onChange={() => { setPicked(allPicked ? new Set() : new Set(seated.map((g) => g.id))); setSwapTable(null); }} />
+                <input type="checkbox" checked={allPicked} onChange={() => { setPicked(allPicked ? new Set() : new Set(mine.map((g) => g.id))); setSwapTable(null); }} />
                 Select all
               </label>
             )}
@@ -97,24 +101,29 @@ export function TableInspector({ item, canEditLayout, canSeat, clones, isScoped,
             {seated.map((g) => {
               const w = guestWarning(g, item);
               const seats = seatsFor(g);
+              const manage = canSeat && canManage(g);
+              // A clone planner sees everyone; other clones' guests are labelled with their clone, read-only.
+              const otherClone = isScoped && !canManage(g);
               return (
                 <li
                   key={g.id}
-                  draggable={canSeat}
+                  draggable={manage}
                   onDragStart={(e) => { e.dataTransfer.setData(GUEST_DRAG, JSON.stringify([g.id])); e.dataTransfer.effectAllowed = "move"; }}
-                  className={cn("flex items-center gap-2 text-sm rounded px-1.5 py-1", canSeat && "cursor-grab hover:bg-paper-soft", picked.has(g.id) && "bg-wine-50")}
+                  className={cn("flex items-center gap-2 text-sm rounded px-1.5 py-1", manage && "cursor-grab hover:bg-paper-soft", picked.has(g.id) && "bg-wine-50")}
                 >
-                  {canSeat && (
+                  {canSeat && isScoped && !manage && <span className="w-[13px] shrink-0" aria-hidden="true" />}
+                  {manage && (
                     <input type="checkbox" aria-label={`Select ${fullName(g.first_name, g.last_name)}`} checked={picked.has(g.id)}
                       onChange={() => { setPicked((p) => toggle(p, g.id)); setSwapTable(null); }} className="shrink-0" />
                   )}
                   <span className="truncate text-ink">{fullName(g.first_name, g.last_name)}</span>
                   {seats > 1 && <span className="chip bg-ink/5 text-ink-soft">+{seats - 1}</span>}
-                  {w && <span title={WARNING_TEXT[w]} className="chip bg-clay-500/10 text-clay-600">{w === "other_clone" ? "Other clone" : w === "no_response" ? "No response" : w === "maybe" ? "Maybe" : "Declined"}</span>}
-                  {canSeat && (
+                  {otherClone && <span className="truncate text-xs text-ink-faint">{guestClone(g) || "No clone"}</span>}
+                  {w && !otherClone && <span title={WARNING_TEXT[w]} className="chip bg-clay-500/10 text-clay-600">{w === "other_clone" ? "Other clone" : w === "no_response" ? "No response" : w === "maybe" ? "Maybe" : "Declined"}</span>}
+                  {manage && (
                     <button onClick={() => onUnseat([g.id])} className="ml-auto text-xs text-ink-faint hover:text-clay-600 shrink-0"
-                      title={isScoped ? "Ask the owner to unseat" : "Unseat"}>
-                      {isScoped ? "Ask to unseat" : "Unseat"}
+                      title={needsApproval ? "Ask the owner to unseat" : "Unseat"}>
+                      {needsApproval ? "Ask to unseat" : "Unseat"}
                     </button>
                   )}
                 </li>
@@ -129,12 +138,12 @@ export function TableInspector({ item, canEditLayout, canSeat, clones, isScoped,
                 <span className="text-xs font-medium text-wine-700">{chosen.length} selected</span>
                 <button className="btn-secondary py-1 px-2 text-xs" disabled={busy}
                   onClick={() => { onUnseat(chosen.map((g) => g.id)); done(); }}>
-                  {isScoped ? "Ask to unseat" : "Unseat"}
+                  {needsApproval ? "Ask to unseat" : "Unseat"}
                 </button>
                 {otherTables.length > 0 && (
                   <select className="input py-1 text-xs w-auto" value="" disabled={busy} aria-label="Move selected guests to another table"
                     onChange={(e) => { if (e.target.value) { onMoveTo(chosen.map((g) => g.id), e.target.value); done(); } }}>
-                    <option value="">{isScoped ? "Ask to move to…" : "Move to…"}</option>
+                    <option value="">{needsApproval ? "Ask to move to…" : "Move to…"}</option>
                     {otherTables.map((t) => <option key={t.id} value={t.id}>{t.label} ({t.used}/{t.capacity ?? "∞"})</option>)}
                   </select>
                 )}

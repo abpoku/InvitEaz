@@ -20,7 +20,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
 
   try {
-    const result = await seatGuests(params.id, parsed.data.inviteeIds, parsed.data.tableId, { email: access.user.email, assemblyId: access.assemblyId });
+    const result = await seatGuests(params.id, parsed.data.inviteeIds, parsed.data.tableId, { email: access.user.email, assemblyId: access.assemblyId, needsApproval: access.needsApproval });
     if (result.seated || result.requested) {
       await logAudit(params.id, access.user.email, parsed.data.tableId ? "seating.assigned" : "seating.unseated",
         `${result.seated} applied, ${result.requested} sent for approval`);

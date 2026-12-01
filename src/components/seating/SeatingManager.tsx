@@ -91,6 +91,9 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
   const d = data;
   const me = d?.me;
   const isScoped = !!me?.assemblyId;
+  // A clone planner sees every seated guest, but only manages (and counts) their own clone's.
+  const canManage = useCallback((g: SeatingGuest) => !me?.assemblyId || g.assembly_id === me.assemblyId, [me]);
+  const myGuests = useMemo(() => (d?.guests || []).filter(canManage), [d, canManage]);
   const items = useMemo(() => d?.items || [], [d]);
   const tables = useMemo(() => items.filter((i) => i.kind === "table"), [items]);
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
@@ -163,7 +166,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
   }, [d, me, cloneById, pendingTo, guestsAt, seatColor, found]);
 
   const summary = useMemo(() => {
-    const guests = d?.guests || [];
+    const guests = myGuests;
     const inScope = tables.filter((t) => tableOpenTo(t, me?.assemblyId ?? null));
     const attending = guests.filter((g) => g.rsvp_status === "attending");
     const sizes = new Map<number, number>();
@@ -177,7 +180,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
       typicalSize: typical,
       warnings: guests.filter((g) => g.table_id && guestWarning(g, itemById.get(g.table_id))).length,
     };
-  }, [d, tables, isScoped, me, itemById]);
+  }, [myGuests, tables, me, itemById]);
 
   // ---------- actions ----------
   async function seat(ids: string[], tableId: string | null) {
@@ -584,7 +587,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
   }, [floorShown, zoomAt]);
 
   // ---------- exports ----------
-  const showClone = !isScoped && (d?.clones.length || 0) > 0;
+  const showClone = (d?.clones.length || 0) > 0;
   const context = [eventName, ...(isScoped ? [cloneById.get(me!.assemblyId!)?.name || ""] : [])].filter(Boolean);
   const byName = (): ExportDoc => {
     const seated = (d?.guests || []).filter((g) => g.table_id)
@@ -599,8 +602,8 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
     };
   };
   const byTable = (): ExportDoc => {
-    const visibleTables = [...tables].sort(byLabel).filter((t) => tableOpenTo(t, me!.assemblyId));
-    const unseated = (d?.guests || []).filter((g) => !g.table_id && g.rsvp_status === "attending");
+    const visibleTables = [...tables].sort(byLabel);
+    const unseated = myGuests.filter((g) => !g.table_id && g.rsvp_status === "attending");
     return {
       title: "Seating — by table", context, fileBase: `${eventName}-seating-by-table`,
       tables: [
@@ -626,9 +629,12 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
       key={`${selected.id}-${selected.label}-${selected.capacity}-${selected.width}-${selected.height}-${selected.rotation}`}
       item={selected}
       canEditLayout={me.canEditLayout}
-      canSeat={me.canSeat && look(selected).enabled}
+      canSeat={me.canSeat}
+      canManage={canManage}
+      guestClone={(g) => (g.assembly_id ? cloneById.get(g.assembly_id)?.name || null : null)}
       clones={d.clones}
       isScoped={isScoped}
+      needsApproval={me.needsApproval}
       seated={guestsAt.get(selected.id) || []}
       otherTables={[...tables].sort(byLabel).filter((t) => t.id !== selected.id && look(t).enabled)
         .map((t) => ({ id: t.id, label: t.label, used: d.usage[t.id]?.seats || 0, capacity: t.capacity }))}
@@ -657,7 +663,9 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
             {me.canEditLayout
               ? "Lay out the room, then drag guests onto tables."
               : isScoped
-                ? "Seat your clone's guests at any table that isn't set aside for another clone. Moving someone who already has a table needs the event owner's approval."
+                ? me.needsApproval
+                  ? "See who sits at every table, and seat your clone's guests at any table that isn't set aside for another clone. Moving someone who already has a table needs the event owner's approval."
+                  : "See who sits at every table, and seat, move or unseat your clone's guests at any table that isn't set aside for another clone."
                 : "View-only: see the floor plan and who's sitting where."}
           </p>
         </div>
@@ -699,7 +707,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
           )}
           <div className="lg:h-[calc(100vh-22rem)] lg:min-h-[24rem] max-lg:max-h-[60vh] flex flex-col">
             <GuestPanel
-              guests={d.guests}
+              guests={myGuests}
               clones={isScoped ? [] : d.clones}
               canSeat={me.canSeat}
               selected={selectedGuests}
@@ -931,7 +939,6 @@ function Legend({ clones, isScoped, anyNoClone }: { clones: { id: string; name: 
           <span key={c.id} className="inline-flex items-center gap-1.5">{dot(cloneColor(c.index))}{c.name}</span>
         ))}
         {clones.length > 0 && anyNoClone && <span className="inline-flex items-center gap-1.5">{dot(NO_CLONE_SEAT_COLOR)}No clone</span>}
-        {isScoped && <span className="inline-flex items-center gap-1.5">{dot(HIDDEN_SEAT_COLOR)}Other clones&apos; guests</span>}
         <span className="inline-flex items-center gap-1.5"><span className="h-4 min-w-4 px-1 rounded-full bg-clay-500 text-paper text-[9px] font-semibold flex items-center justify-center">!</span>Needs a second look</span>
         <span className="inline-flex items-center gap-1.5"><span className="h-4 min-w-4 px-1 rounded-full bg-brass-400 text-ink text-[9px] font-semibold flex items-center justify-center">+1</span>Awaiting approval</span>
       </div>

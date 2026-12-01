@@ -4,9 +4,11 @@ import { listAssemblies } from "@/lib/models/assemblies";
 import { getEventById, logAudit, updateEvent } from "@/lib/models/events";
 import { listItems, listSeatingGuests, listPendingRequests, supersedeStaleRequests, tableUsage } from "@/lib/models/seating";
 
-/** Everything the Seating tab shows. A clone planner gets the whole floor (so they can find their
- * tables) and every table's chair counts, but only their own clone's guests and requests, and no
- * other clone's name. */
+/** Everything the Seating tab shows. Everyone with seating access — clone planners included — sees
+ * the whole floor and every seated guest (with their clone), so they can see who sits where; what a
+ * clone planner may *change* is limited to their own clone (enforced in seatGuests). Unseated guests
+ * from other clones aren't sent to a clone planner (they can't seat them), nor are other clones'
+ * pending requests. */
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
   const access = await requireSeatingAccess(params.id);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
@@ -15,7 +17,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const [items, usage, guests, requests, clones, event] = await Promise.all([
     listItems(params.id),
     tableUsage(params.id),
-    listSeatingGuests(params.id, access.assemblyId),
+    listSeatingGuests(params.id, null),
     listPendingRequests(params.id, access.assemblyId),
     listAssemblies(params.id),
     getEventById(params.id),
@@ -23,11 +25,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   return NextResponse.json({
     items,
     usage,
-    guests,
+    guests: access.assemblyId ? guests.filter((g) => g.table_id || g.assembly_id === access.assemblyId) : guests,
     requests,
-    clones: clones
-      .map((c, index) => ({ id: c.id, name: c.name, index }))
-      .filter((c) => !access.assemblyId || c.id === access.assemblyId),
+    clones: clones.map((c, index) => ({ id: c.id, name: c.name, index })),
     guestsCanSee: !!event?.seating_visible,
     me: {
       role: access.role,
@@ -36,6 +36,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       canEditLayout: access.canEditLayout,
       canSeat: access.canSeat,
       canApprove: access.canApprove,
+      needsApproval: access.needsApproval,
     },
   });
 }

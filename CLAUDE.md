@@ -370,13 +370,17 @@ per invitee; `seating_requests` holds clone planners' pending changes.
 - **Access** — one gate, `requireSeatingAccess()` in `session.ts`. Owner/admin: full edit (layout +
   seat anyone anywhere). Viewer: read-only. Lead/co-planners only when the owner switched on their
   `event_members.seating_access` (checkbox next to each planner on the Clones card, `PATCH
-  /members/[memberId]`, owner-only); then they see the whole floor and every table's counts, but only
-  their own clone's guests (other clones' guests are "+N from other clones", other clones' names never
-  sent), and can seat into open tables (set aside for no clone) or ones set aside for their own clone —
-  never a table set aside for another clone (`tableOpenTo()` in `lib/seating.ts`, the one rule the
-  server and floor plan share; `seating_items.assembly_id`). Only the owner creates/moves tables.
-- **Approval** — a clone planner seating someone *with no table yet* applies at once; moving or
-  unseating someone *already seated* becomes a `seating_requests` row instead (one pending per guest; a
+  /members/[memberId]`, owner-only); then they see the whole floor and **every seated guest with their
+  clone** (unseated guests and pending requests only from their own clone), but can only
+  seat/move/unseat their own clone's guests (`canManage` in `SeatingManager`; other clones' guests are
+  read-only rows labelled with their clone; the server refuses them in `seatGuests`), into open tables
+  (set aside for no clone) or ones set aside for their own clone — never a table set aside for another
+  clone (`tableOpenTo()` in `lib/seating.ts`, the one rule the server and floor plan share;
+  `seating_items.assembly_id`). Only the owner creates/moves tables.
+- **Approval** — only **co-planners** need it (`requireSeatingAccess().needsApproval`, passed to
+  `seatGuests` as `SeatActor.needsApproval`); lead planners' seat/move/unseat of their own clone's guests
+  applies at once, like an owner's. For a co-planner, seating someone *with no table yet* applies at
+  once; moving or unseating someone *already seated* becomes a `seating_requests` row instead (one pending per guest; a
   newer one withdraws the older). Only the **owner** approves/rejects (admins can't). Approval re-checks
   capacity. Requests whose guest/table changed underneath them are marked `superseded` lazily by
   `supersedeStaleRequests()` (on load and after seating writes), so no other code path needs to know

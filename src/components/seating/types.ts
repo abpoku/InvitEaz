@@ -26,6 +26,7 @@ export interface SeatingData {
     canEditLayout: boolean;
     canSeat: boolean;
     canApprove: boolean;
+    needsApproval: boolean;   // co-planner: moving/unseating someone seated becomes an owner request
   };
 }
 

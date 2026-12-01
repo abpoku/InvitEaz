@@ -191,12 +191,15 @@ async function writeSeats(tx: Tx, eventId: string, guests: SeatingGuest[], table
   }
 }
 
-export interface SeatActor { email: string; assemblyId: string | null; }
+/** needsApproval: a co-planner's moves/unseats of already-seated guests become owner requests.
+ * Owners/admins and lead planners apply every change at once. */
+export interface SeatActor { email: string; assemblyId: string | null; needsApproval?: boolean; }
 
 /** Seat (tableId) or unseat (null) guests. Owner/admin (assemblyId null): applied at once. A clone
  * planner: only their own clone's guests, at open tables or ones set aside for their clone (never
- * another clone's — `tableOpenTo`); seating someone with
- * no table yet applies at once, but moving/unseating someone already seated becomes a request. */
+ * another clone's — `tableOpenTo`). A lead planner's changes apply at once; a co-planner
+ * (`needsApproval`) seating someone with no table yet applies at once, but moving/unseating someone
+ * already seated becomes a request for the owner. */
 export async function seatGuests(eventId: string, inviteeIds: string[], tableId: string | null, actor: SeatActor) {
   const result = await transaction(async (tx) => {
     const guests = await loadGuests(tx, eventId, inviteeIds);
@@ -209,8 +212,8 @@ export async function seatGuests(eventId: string, inviteeIds: string[], tableId:
       }
     }
     const changing = guests.filter((g) => g.table_id !== tableId);
-    const direct = actor.assemblyId ? changing.filter((g) => !g.table_id) : changing;
-    const asks = actor.assemblyId ? changing.filter((g) => g.table_id) : [];
+    const direct = actor.needsApproval ? changing.filter((g) => !g.table_id) : changing;
+    const asks = actor.needsApproval ? changing.filter((g) => g.table_id) : [];
 
     if (tableId && direct.length) await checkCapacity(tx, eventId, tableId, direct);
     await writeSeats(tx, eventId, direct, tableId, actor.email);
