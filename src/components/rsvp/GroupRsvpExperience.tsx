@@ -4,9 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Shell, MessageScreen, EventHeader, QuestionField, DonationNote, type Question } from "@/components/rsvp/RsvpExperience";
 import { InviteeFieldInput } from "@/components/invitees/InviteeFieldInput";
 import type { InviteeField } from "@/components/invitees/InviteesManager";
-import { formatCurrency } from "@/lib/utils";
 import { GuestSeatingCard } from "@/components/rsvp/GuestSeating";
 import type { GuestSeating } from "@/lib/models/seating";
+import type { GuestBlockSetting, GuestProgram } from "@/lib/guest-page";
+import { PREVIEW_SUBMIT_NOTE, useGuestPreview, withPreviewEdits } from "@/components/rsvp/preview";
+import { ClosedCard } from "@/components/rsvp/RsvpExperience";
+import { GuestBlocks, HouseholdCard, ProgramCard, StatusChip, TicketSummary } from "@/components/rsvp/GuestBlocks";
 
 interface Member {
   id: string;
@@ -36,17 +39,21 @@ interface Data {
   locked: boolean;
   donationNote: { label: string; message: string } | null;
   seating: GuestSeating | null;   // the household's tables, once the planner shares seating
+  program: GuestProgram | null;
+  layout: GuestBlockSetting[];
 }
 
 export function GroupRsvpExperience({ token }: { token: string }) {
-  const [data, setData] = useState<Data | null>(null);
+  const preview = useGuestPreview();
+  const dataUrl = preview?.dataUrl ?? `/api/g/${token}`;
+  const [raw, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
 
   async function load() {
     setError(null);
     try {
-      const res = await fetch(`/api/g/${token}`);
+      const res = await fetch(dataUrl);
       let json: any = {};
       try { json = await res.json(); } catch {}
       if (!res.ok) {
@@ -60,8 +67,12 @@ export function GroupRsvpExperience({ token }: { token: string }) {
   }
 
   useEffect(() => {
+    setData(null);
+    setEditing(false);
     load();
-  }, [token]);
+  }, [dataUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const data = raw && withPreviewEdits(raw, preview);
 
   if (error) return <MessageScreen title="Link not found" body={error} />;
   if (!data) return <MessageScreen title="Loading your invitation…" body="" loading />;
@@ -78,21 +89,35 @@ export function GroupRsvpExperience({ token }: { token: string }) {
   }
 
   const anyResponded = data.members.some((m) => m.rsvp_status);
-  if (anyResponded && !editing) {
-    return <GroupConfirmation data={data} onEdit={() => setEditing(true)} />;
-  }
-  if (data.locked) {
-    return (
-      <MessageScreen
-        title="RSVPs are closed"
-        body="The RSVP deadline for this event has passed. If you believe this is a mistake, please contact the organizer."
-        eventName={event.name}
-      >
-        {data.seating && <GuestSeatingCard seating={data.seating} household />}
-      </MessageScreen>
-    );
-  }
-  return <GroupRsvpForm data={data} token={token} onSubmitted={() => { setEditing(false); load(); }} />;
+  const showForm = !(anyResponded && !editing) && !data.locked;
+  // The RSVP block is whichever of these applies; it sits wherever the planner put it.
+  const rsvp = anyResponded && !editing
+    ? <GroupConfirmation data={data} onEdit={() => setEditing(true)} />
+    : data.locked
+      ? <ClosedCard />
+      : <GroupRsvpForm data={data} token={token} onSubmitted={() => { setEditing(false); load(); }} />;
+
+  return (
+    <Shell>
+      <GroupBanner name={data.group.name} />
+      <EventHeader event={event} />
+      <DonationNote note={data.donationNote} />
+      <GuestBlocks
+        layout={data.layout}
+        titles={{ household: data.group.name }}
+        blocks={{
+          rsvp,
+          seating: data.seating && <GuestSeatingCard seating={data.seating} household />,
+          program: data.program && <ProgramCard program={data.program} fileUrl={preview?.fileUrl ?? `/api/g/${token}/program-file`} />,
+          // The form already lists everyone, so the household list only shows alongside a response.
+          household: !showForm && (
+            <HouseholdCard name={data.group.name} members={data.members.map((m) => ({ id: m.id, name: memberName(m), status: m.rsvp_status }))} />
+          ),
+          payment: data.tickets && <TicketSummary tickets={data.tickets} group />,
+        }}
+      />
+    </Shell>
+  );
 }
 
 function GroupBanner({ name }: { name: string }) {
@@ -115,88 +140,18 @@ function GroupConfirmation({ data, onEdit }: { data: Data; onEdit: () => void })
   const { event, members } = data;
   const attending = members.filter((m) => m.rsvp_status === "attending").length;
   return (
-    <Shell>
-      <GroupBanner name={data.group.name} />
-      <EventHeader event={event} />
-      <DonationNote note={data.donationNote} />
       <div className="card p-6 mt-4">
         <p className="font-serif text-xl text-ink text-center">
           {attending > 0 ? "Your group's RSVP is in!" : "Thanks for letting us know"}
         </p>
         <p className="mt-1 text-sm text-ink-faint text-center">{attending} of {members.length} attending</p>
-        <ul className="mt-5 divide-y divide-paper-line border-y border-paper-line">
-          {members.map((m) => (
-            <li key={m.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-              <span className="text-ink">{memberName(m)}</span>
-              <StatusChip status={m.rsvp_status} />
-            </li>
-          ))}
-        </ul>
         {attending > 0 && event.instructions && <p className="mt-4 text-sm text-ink-soft">{event.instructions}</p>}
         <div className="text-center">
           {!data.locked && <button onClick={onEdit} className="btn-secondary mt-6">Change your group&apos;s response</button>}
           {data.locked && <p className="mt-4 text-xs text-ink-faint">RSVPs are closed — these are your final responses.</p>}
         </div>
       </div>
-      {data.seating && <GuestSeatingCard seating={data.seating} household />}
-      {data.tickets && <TicketSummary tickets={data.tickets} />}
-    </Shell>
   );
-}
-
-/** The group's ticket price, payments, and balance — the same figures the planner's Tickets tab
- * shows for this group (both come from getGroupTicketBalance's shared rule). Payments are
- * recorded by the planner; there's no way to pay from here. */
-function TicketSummary({ tickets }: { tickets: NonNullable<Data["tickets"]> }) {
-  const { owedCents, paidCents, balanceCents } = tickets;
-  return (
-    <div className="card p-6 mt-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="font-serif text-lg text-ink">Tickets</p>
-        {owedCents > 0 && balanceCents <= 0 && <span className="chip bg-moss-50 text-moss-600">Paid in full</span>}
-      </div>
-      <ul className="mt-3 divide-y divide-paper-line border-y border-paper-line text-sm">
-        {tickets.members.map((m) => (
-          <li key={m.inviteeId} className="flex items-center justify-between gap-3 py-2">
-            <span className="text-ink">
-              {m.name}
-              {m.declined
-                ? <span className="text-ink-faint"> · Declined, no ticket needed</span>
-                : m.tier && <span className="text-ink-faint"> · {m.tier}</span>}
-            </span>
-            <span className="text-ink-soft tabular-nums">{formatCurrency(m.priceCents)}</span>
-          </li>
-        ))}
-      </ul>
-      <dl className="mt-3 space-y-1.5 text-sm">
-        <div className="flex justify-between gap-3">
-          <dt className="text-ink-soft">Group ticket price</dt>
-          <dd className="text-ink tabular-nums">{formatCurrency(owedCents)}</dd>
-        </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-ink-soft">Amount paid</dt>
-          <dd className="text-ink tabular-nums">{formatCurrency(paidCents)}</dd>
-        </div>
-        <div className="flex justify-between gap-3 pt-2 border-t border-paper-line font-medium">
-          <dt className="text-ink">{balanceCents < 0 ? "Credit" : "Balance owed"}</dt>
-          <dd className={`tabular-nums ${balanceCents > 0 ? "text-wine-700" : "text-moss-600"}`}>{formatCurrency(Math.abs(balanceCents))}</dd>
-        </div>
-      </dl>
-      {tickets.donation && tickets.donation.cents > 0 && (
-        <p className="mt-3 rounded bg-moss-50 px-3 py-2 text-sm text-moss-600">
-          {tickets.donation.label}: <span className="font-medium tabular-nums">{formatCurrency(tickets.donation.cents)}</span> — thank you for your generosity!
-        </p>
-      )}
-      <p className="mt-3 text-xs text-ink-faint">Payments are recorded by the organizer. Contact them with any questions about your balance.</p>
-    </div>
-  );
-}
-
-function StatusChip({ status }: { status: Member["rsvp_status"] }) {
-  if (status === "attending") return <span className="chip bg-moss-50 text-moss-600">Attending</span>;
-  if (status === "declined") return <span className="chip bg-clay-500/10 text-clay-600">Not attending</span>;
-  if (status === "maybe") return <span className="chip bg-brass-500/10 text-brass-600">Maybe</span>;
-  return <span className="chip bg-ink/[0.06] text-ink-faint">No response yet</span>;
 }
 
 interface Draft {
@@ -269,9 +224,12 @@ function GroupRsvpForm({ data, token, onSubmitted }: { data: Data; token: string
     requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
   }
 
+  const preview = useGuestPreview();
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (preview) { fail(PREVIEW_SUBMIT_NOTE); return; }
     for (const d of drafts) {
       const label = d.firstName.trim() || "each guest";
       if (!d.firstName.trim()) return fail("Please add a name for every guest.");
@@ -321,12 +279,6 @@ function GroupRsvpForm({ data, token, onSubmitted }: { data: Data; token: string
   }
 
   return (
-    <Shell>
-      <GroupBanner name={data.group.name} />
-      <EventHeader event={event} />
-      <DonationNote note={data.donationNote} />
-      {data.tickets && <TicketSummary tickets={data.tickets} />}
-
       <form onSubmit={submit} className="mt-4 space-y-4">
         {error && (
           <div ref={errorRef} className="rounded border border-clay-500/30 bg-clay-500/5 text-clay-600 text-sm px-3 py-2.5">{error}</div>
@@ -425,7 +377,5 @@ function GroupRsvpForm({ data, token, onSubmitted }: { data: Data; token: string
           </button>
         </div>
       </form>
-      {data.seating && <GuestSeatingCard seating={data.seating} household />}
-    </Shell>
   );
 }

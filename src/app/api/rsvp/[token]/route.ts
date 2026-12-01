@@ -1,42 +1,17 @@
 import { NextResponse } from "next/server";
-import { getInvitationByToken, markInvitationOpened, groupMembers } from "@/lib/models/invitees";
+import { getInvitationByToken } from "@/lib/models/invitees";
 import { getEventById, computeEffectiveStatus } from "@/lib/models/events";
 import { listQuestions, submitResponse, getLatestResponse, getAnswersForResponse } from "@/lib/models/rsvp";
 import { sendConfirmationEmail } from "@/lib/notify";
 import { isPastDeadline, fullName } from "@/lib/utils";
 import { donationNoteFor } from "@/lib/donation-note";
 import { checkTicketCaps } from "@/lib/models/ticket-caps";
-import { guestSeatingFor } from "@/lib/models/seating";
+import { loadRsvpPage } from "@/lib/models/rsvp-page";
 
 export async function GET(_req: Request, { params }: { params: { token: string } }) {
-  const invitation = await getInvitationByToken(params.token);
-  if (!invitation) return NextResponse.json({ error: "This invitation link isn't valid." }, { status: 404 });
-
-  const event = await getEventById(invitation.event_id);
-  if (!event) return NextResponse.json({ error: "This event no longer exists." }, { status: 404 });
-
-  await markInvitationOpened(invitation.id);
-
-  const questions = await listQuestions(event.id);
-  const latest = await getLatestResponse(invitation.id);
-  const answers = latest ? await getAnswersForResponse(latest.id) : [];
-  const members = invitation.invitee?.group_id ? await groupMembers(invitation.invitee.group_id) : [];
-  const seating = invitation.invitee ? await guestSeatingFor(event, [invitation.invitee.id]) : null;
-
-  const locked = event.status === "cancelled"
-    ? false
-    : computeEffectiveStatus(event) === "rsvp_closed" || computeEffectiveStatus(event) === "completed";
-
-  return NextResponse.json({
-    event: { ...event, effective_status: computeEffectiveStatus(event) },
-    invitee: invitation.invitee,
-    questions,
-    groupMembers: members,
-    donationNote: donationNoteFor(event),
-    seating,
-    existingResponse: latest ? { ...latest, answers } : null,
-    locked,
-  });
+  const page = await loadRsvpPage(params.token);
+  if (!page.ok) return NextResponse.json({ error: page.error }, { status: page.status });
+  return NextResponse.json(page.data);
 }
 
 export async function POST(req: Request, { params }: { params: { token: string } }) {

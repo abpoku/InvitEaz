@@ -439,6 +439,35 @@ per invitee; `seating_requests` holds clone planners' pending changes.
   or a spot beside the item, can be dragged by its grip (dropped on the item → nearest clear spot),
   hides during gestures, and docks below the floor when nothing is clear.
 
+### Guest page (program + block layout)
+
+Settings → `GuestPageSettings` (owner/admin edit, viewers read-only; `GET/PATCH /api/events/[id]/guest-page`).
+- **Program**: typed outline in `events.program_outline` (JSON `[{time,title,details}]`, cleaned by
+  `normalizeProgram()`), plus an optional uploaded file in `event_files` (kind `program`, one per event,
+  `BYTEA` in Postgres — no storage service). PDF/PNG/JPEG/WebP, **4 MB cap** because Vercel rejects
+  request bodies over 4.5 MB. Guests fetch it with their own token (`/api/rsvp/[token]/program-file`,
+  `/api/g/[token]/program-file`); planners via `.../guest-page/program-file`.
+- **Layout**: `events.guest_page_layout` (JSON, NULL = `DEFAULT_GUEST_LAYOUT`) orders five blocks —
+  `rsvp`, `seating`, `program`, `household`, `payment` — each with visible / collapsible / start
+  collapsed. Always read it through `normalizeLayout()` (drops unknown ids, appends missing blocks,
+  forces `rsvp` visible), so a stored value can never break the page. The event header (and group
+  banner, donation note) always sit above the blocks.
+- Both guest pages render through `GuestBlocks` (`components/rsvp/GuestBlocks.tsx`); a block whose
+  content is null is skipped, so e.g. seating appears only once shared and the guest is seated. The
+  RSVP block is the form, the confirmation, or `ClosedCard`. Household on `/r/` = the invitee's group
+  (`guestHouseholdFor`); on `/g/` it's hidden while the form is shown (the form lists everyone).
+  Payment on `/r/` = the group's balance if grouped, else `getInviteeTicketBalance` (own payments) —
+  `guestTicketsFor()` in `ticketing.ts`.
+- Inside a collapsible block the header carries the title, so cards check the `TitledByHeader`
+  context and drop their own; a new block card should do the same.
+- **Preview** ("Preview guest page" → `GuestPagePreview`): renders the real `RsvpExperience` /
+  `GroupRsvpExperience` inside `GuestPreviewContext` (`components/rsvp/preview.tsx`), for any
+  invitee's /r/ or any group's /g/ link. It loads via `GET .../guest-page/preview?invitee=|group=`,
+  which calls the same loaders as the public APIs (`loadRsvpPage`, `loadGroupInvitation`) with
+  `markOpened: false`; applies the planner's *unsaved* layout/program (`withPreviewEdits`); and the
+  forms' submit is a no-op in preview. Any new guest-page write path must check `useGuestPreview()`
+  the same way, or the preview would submit for real.
+
 ### Messages tab
 
 `src/components/messages/CommunicationsCenter.tsx` → `POST /api/events/[id]/communications` with

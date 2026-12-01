@@ -12,6 +12,7 @@ import { getGroupTicketBalance } from "@/lib/models/ticketing";
 import { groupExtraGuests } from "@/lib/guest-allowance";
 import { donationNoteFor } from "@/lib/donation-note";
 import { guestSeatingFor } from "@/lib/models/seating";
+import { guestLayoutFor, guestProgramFor } from "@/lib/models/guest-page";
 import { isPastDeadline, fullName } from "@/lib/utils";
 
 /** The household-level RSVP link (/g/[token]) — one link per group that lets whoever opens it
@@ -96,7 +97,7 @@ function isLocked(event: EventRow): boolean {
   return (status === "rsvp_closed" && !reopened) || status === "completed";
 }
 
-async function resolve(token: string): Promise<{ group: GroupRow; event: EventRow }> {
+export async function resolveGroupToken(token: string): Promise<{ group: GroupRow; event: EventRow }> {
   const group = await getGroupByRsvpToken(token);
   if (!group) throw new GroupRsvpError("This invitation link isn't valid.", 404);
   const event = await getEventById(group.event_id);
@@ -104,8 +105,10 @@ async function resolve(token: string): Promise<{ group: GroupRow; event: EventRo
   return { group, event };
 }
 
-export async function loadGroupInvitation(token: string) {
-  const { group, event } = await resolve(token);
+/** `markOpened: false` is the planner's preview (Settings → Guest page) — it must not count as the
+ * guests having opened their invitation. */
+export async function loadGroupInvitation(token: string, { markOpened = true }: { markOpened?: boolean } = {}) {
+  const { group, event } = await resolveGroupToken(token);
   const [members, questions, allFields, tickets] = await Promise.all([
     listGroupMembersWithResponses(group.id),
     listQuestions(event.id),
@@ -115,13 +118,13 @@ export async function loadGroupInvitation(token: string) {
   const fields = guestEditableFields(allFields, event);
 
   // Opening the household link counts as every member having opened their invitation.
-  await Promise.all(members.filter((m) => m.invitation_id).map((m) => markInvitationOpened(m.invitation_id!)));
+  if (markOpened) await Promise.all(members.filter((m) => m.invitation_id).map((m) => markInvitationOpened(m.invitation_id!)));
 
   const answersByMember = await Promise.all(members.map((m) => (m.response_id ? getAnswersForResponse(m.response_id) : [])));
   const latest = members.filter((m) => m.responded_at).sort((a, b) => (b.responded_at! > a.responded_at! ? 1 : -1))[0];
 
   const plannerMembers = members.filter((m) => !m.added_by_guest);
-  const seating = await guestSeatingFor(event, members.map((m) => m.id));
+  const [seating, program] = await Promise.all([guestSeatingFor(event, members.map((m) => m.id)), guestProgramFor(event)]);
   return {
     event: { ...event, effective_status: computeEffectiveStatus(event) },
     group: { id: group.id, name: group.name },
@@ -146,6 +149,8 @@ export async function loadGroupInvitation(token: string) {
     tickets,
     donationNote: donationNoteFor(event),
     seating,
+    program,
+    layout: guestLayoutFor(event),
     locked: isLocked(event),
   };
 }
@@ -175,7 +180,7 @@ function visibleCustomQuestions(questions: QuestionRow[], attending: boolean): Q
 }
 
 export async function submitGroupResponse(token: string, input: GroupSubmission) {
-  const { group, event } = await resolve(token);
+  const { group, event } = await resolveGroupToken(token);
   if (event.status === "cancelled") throw new GroupRsvpError("This event has been cancelled.");
   if (isLocked(event)) throw new GroupRsvpError("RSVPs for this event are closed.");
 

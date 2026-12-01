@@ -664,6 +664,50 @@ export async function getGroupTicketBalance(eventId: string, groupId: string): P
   };
 }
 
+/** One ungrouped invitee's ticket price, payments and balance, for their individual (/r/) link —
+ * the same figures as their row on the Tickets tab (own payments only; a grouped invitee's link
+ * shows the group's balance via getGroupTicketBalance instead). Null when ticketing is off. */
+export async function getInviteeTicketBalance(eventId: string, inviteeId: string): Promise<GroupTicketBalance | null> {
+  const config = await getTicketingConfig(eventId);
+  if (!config.enabled || !config.field) return null;
+  const fieldKey = config.field.key;
+  const [me, paid] = await Promise.all([
+    queryOne<{ first_name: string; last_name: string; custom_fields: string | null; rsvp_status: RsvpStatus }>(
+      `SELECT iv.first_name, iv.last_name, iv.custom_fields,
+         (SELECT r.rsvp_status FROM rsvp_responses r JOIN invitations i ON i.id = r.invitation_id
+           WHERE i.invitee_id = iv.id ORDER BY r.responded_at DESC LIMIT 1) as rsvp_status
+       FROM invitees iv WHERE iv.id = ? AND iv.event_id = ? AND iv.active = 1`,
+      [inviteeId, eventId]
+    ),
+    queryOne<{ total: string | null; donated: string | null }>(
+      `SELECT SUM(${ticketNet("tp")}) as total, SUM(${donationNet("tp")}) as donated
+       FROM ticket_payments tp WHERE tp.invitee_id = ? AND tp.voided_at IS NULL`,
+      [inviteeId]
+    ),
+  ]);
+  if (!me) return null;
+  const owedCents = owedFor(me, fieldKey, config.tiers);
+  const paidCents = Number(paid?.total || 0);
+  const donatedCents = Number(paid?.donated || 0);
+  return {
+    members: [{
+      inviteeId, name: fullName(me.first_name, me.last_name), tier: tierValueFromCustomFields(me.custom_fields, fieldKey),
+      priceCents: owedCents, declined: me.rsvp_status === "declined",
+    }],
+    owedCents,
+    paidCents,
+    balanceCents: owedCents - paidCents,
+    donation: config.donations.enabled || donatedCents > 0 ? { label: config.donations.label, cents: donatedCents } : null,
+  };
+}
+
+/** What a guest's link shows in its Payment block: their group's balance when they're in one
+ * (a household pays together — the same figures the /g/ link shows), else their own. */
+export async function guestTicketsFor(eventId: string, invitee: { id: string; group_id: string | null } | null | undefined): Promise<GroupTicketBalance | null> {
+  if (!invitee) return null;
+  return invitee.group_id ? getGroupTicketBalance(eventId, invitee.group_id) : getInviteeTicketBalance(eventId, invitee.id);
+}
+
 /** Powers the Tickets tab. Owed always reflects each invitee's own ticket-tier price
  * (unchanged) — only Paid attributes a live equal share of any group-tagged payment to
  * each of the group's *current* members, so nothing needs to be recomputed or migrated

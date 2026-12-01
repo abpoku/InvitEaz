@@ -376,6 +376,11 @@ ALTER TABLE event_members ADD COLUMN IF NOT EXISTS seating_access INTEGER NOT NU
 -- Guests see their own table (name, tablemates, where it is on the floor) on their /r/ and /g/ links
 -- only once an owner/admin switches this on from the Seating tab, so a half-done plan never leaks.
 ALTER TABLE events ADD COLUMN IF NOT EXISTS seating_visible INTEGER NOT NULL DEFAULT 0;
+-- Guest page (Settings → Guest page): program outline as JSON [{time,title,details}], and the order /
+-- visibility / collapsibility of the guest-link blocks as JSON (normalizeLayout in lib/guest-page.ts;
+-- NULL = default layout).
+ALTER TABLE events ADD COLUMN IF NOT EXISTS program_outline TEXT;
+ALTER TABLE events ADD COLUMN IF NOT EXISTS guest_page_layout TEXT;
 
 -- Everything on the floor plan: tables (kind 'table', with a capacity) and fixtures (stage, bar, …).
 -- x/y/width/height are in floor units (1 unit ≈ 1px at 100% zoom), x/y the top-left corner before
@@ -431,3 +436,18 @@ CREATE TABLE IF NOT EXISTS seating_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_seating_requests_event ON seating_requests(event_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_seating_requests_one_pending ON seating_requests(invitee_id) WHERE status = 'pending';
+
+-- Files a planner uploads for guests (today: kind 'program', one per event). Stored in Postgres —
+-- they're small (capped at 4 MB, Vercel's request-body limit) and few, so no storage service needed.
+CREATE TABLE IF NOT EXISTS event_files (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  data BYTEA NOT NULL,
+  uploaded_by TEXT,
+  uploaded_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_event_files_kind ON event_files(event_id, kind);

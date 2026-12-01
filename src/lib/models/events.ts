@@ -60,6 +60,8 @@ export interface EventRow {
   donations_message_enabled: number;
   donations_message: string | null;
   seating_visible: number;
+  program_outline: string | null;
+  guest_page_layout: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -174,6 +176,8 @@ export async function updateEvent(id: string, patch: Partial<EventRow>) {
     "ticketing_enabled", "ticket_field_id", "guest_allowance_mode", "guest_allowance_count",
     "donations_enabled", "donations_label", "donations_message_enabled", "donations_message",
     "seating_visible",
+    "program_outline",
+    "guest_page_layout",
   ];
   const keys = Object.keys(patch).filter((k) => allowed.includes(k));
   if (keys.length === 0) return;

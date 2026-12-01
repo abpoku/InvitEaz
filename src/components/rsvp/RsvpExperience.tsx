@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EnvelopeMark } from "@/components/EnvelopeMark";
 import { formatDate, formatTime } from "@/lib/utils";
 import { personExtraGuests } from "@/lib/guest-allowance";
 import { GuestSeatingCard } from "@/components/rsvp/GuestSeating";
 import type { GuestSeating } from "@/lib/models/seating";
+import type { GuestBlockSetting, GuestProgram } from "@/lib/guest-page";
+import { PREVIEW_SUBMIT_NOTE, useGuestPreview, withPreviewEdits } from "@/components/rsvp/preview";
+import { GuestBlocks, HouseholdCard, ProgramCard, TicketSummary, type GuestRsvpStatus, type GuestTickets } from "@/components/rsvp/GuestBlocks";
 
 export interface Question {
   id: string; label: string; type: string; options_json: string | null; required: number; show_if_attending: "yes" | "no" | null;
@@ -21,27 +24,42 @@ interface Data {
   locked: boolean;
   donationNote: { label: string; message: string } | null;
   seating: GuestSeating | null;   // their table, once the planner shares seating (null if declined/unseated)
+  program: GuestProgram | null;   // planner's program outline / file, null when there's none
+  household: { name: string; members: { id: string; name: string; status: GuestRsvpStatus }[] } | null;
+  tickets: GuestTickets | null;   // their (or their group's) balance, null when ticketing is off
+  layout: GuestBlockSetting[];    // block order / visibility / collapsing (Settings → Guest page)
 }
 
 export function RsvpExperience({ token }: { token: string }) {
-  const [data, setData] = useState<Data | null>(null);
+  const preview = useGuestPreview();
+  const [raw, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const dataUrl = preview?.dataUrl ?? `/api/rsvp/${token}`;
 
   async function load() {
     setError(null);
-    const res = await fetch(`/api/rsvp/${token}`);
-    const json = await res.json();
-    if (!res.ok) {
-      setError(json.error || "This invitation link isn't valid.");
-      return;
+    try {
+      const res = await fetch(dataUrl);
+      let json: any = {};
+      try { json = await res.json(); } catch {}
+      if (!res.ok) {
+        setError(json.error || "This invitation link isn't valid.");
+        return;
+      }
+      setData(json);
+    } catch {
+      setError("We couldn't reach the server just now. Please refresh to try again.");
     }
-    setData(json);
   }
 
   useEffect(() => {
+    setData(null);
+    setEditing(false);
     load();
-  }, [token]);
+  }, [dataUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const data = raw && withPreviewEdits(raw, preview);
 
   if (error) return <MessageScreen title="Link not found" body={error} />;
   if (!data) return <MessageScreen title="Loading your invitation…" body="" loading />;
@@ -58,28 +76,48 @@ export function RsvpExperience({ token }: { token: string }) {
     );
   }
 
-  if (data.existingResponse && !editing) {
-    return <Confirmation data={data} onEdit={() => setEditing(true)} />;
-  }
+  // The RSVP block is whichever of these applies; it sits wherever the planner put it.
+  const rsvp = data.existingResponse && !editing
+    ? <Confirmation data={data} onEdit={() => setEditing(true)} />
+    : data.locked
+      ? <ClosedCard />
+      : <RsvpForm data={data} token={token} onSubmitted={() => { setEditing(false); load(); }} />;
 
-  if (data.locked) {
-    return (
-      <MessageScreen
-        title="RSVPs are closed"
-        body="The RSVP deadline for this event has passed. If you believe this is a mistake, please contact the organizer."
-        eventName={event.name}
-      >
-        {data.seating && <GuestSeatingCard seating={data.seating} />}
-      </MessageScreen>
-    );
-  }
+  return (
+    <Shell>
+      <EventHeader event={event} />
+      <DonationNote note={data.donationNote} />
+      <GuestBlocks
+        layout={data.layout}
+        titles={data.household ? { household: data.household.name } : undefined}
+        blocks={{
+          rsvp,
+          seating: data.seating && <GuestSeatingCard seating={data.seating} />,
+          program: data.program && <ProgramCard program={data.program} fileUrl={preview?.fileUrl ?? `/api/rsvp/${token}/program-file`} />,
+          household: data.household && data.household.members.length > 1 && <HouseholdCard name={data.household.name} members={data.household.members} />,
+          payment: data.tickets && <TicketSummary tickets={data.tickets} group={!!data.invitee?.group_id} />,
+        }}
+      />
+    </Shell>
+  );
+}
 
-  return <RsvpForm data={data} token={token} onSubmitted={() => { setEditing(false); load(); }} />;
+/** The RSVP block once the deadline has passed and they never responded. */
+export function ClosedCard() {
+  return (
+    <div className="card p-8 mt-4 text-center">
+      <p className="font-serif text-xl text-ink">RSVPs are closed</p>
+      <p className="mt-2.5 text-sm text-ink-soft leading-relaxed">
+        The RSVP deadline for this event has passed. If you believe this is a mistake, please contact the organizer.
+      </p>
+    </div>
+  );
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  const preview = useGuestPreview();
   return (
-    <div className="min-h-screen bg-paper flex flex-col items-center px-4 py-10 sm:py-16">
+    <div className={preview ? "bg-paper flex flex-col items-center px-4 py-6" : "min-h-screen bg-paper flex flex-col items-center px-4 py-10 sm:py-16"}>
       <EnvelopeMark className="w-9 h-6" />
       <div className="mt-8 w-full max-w-lg">{children}</div>
     </div>
@@ -136,9 +174,6 @@ function Confirmation({ data, onEdit }: { data: Data; onEdit: () => void }) {
   const { event, existingResponse, invitee } = data;
   const attending = !!existingResponse.attending;
   return (
-    <Shell>
-      <EventHeader event={event} />
-      <DonationNote note={data.donationNote} />
       <div className="card p-6 mt-4 text-center">
         <p className="font-serif text-xl text-ink">{attending ? "You're confirmed!" : "Thanks for letting us know"}</p>
         <div className="mt-4 flex items-center justify-center gap-2">
@@ -153,8 +188,6 @@ function Confirmation({ data, onEdit }: { data: Data; onEdit: () => void }) {
         )}
         {data.locked && <p className="mt-4 text-xs text-ink-faint">RSVPs are closed — this is your final response.</p>}
       </div>
-      {data.seating && <GuestSeatingCard seating={data.seating} />}
-    </Shell>
   );
 }
 
@@ -200,9 +233,17 @@ function RsvpForm({ data, token, onSubmitted }: { data: Data; token: string; onS
     });
   }
 
+  const preview = useGuestPreview();
+  const errorRef = useRef<HTMLDivElement>(null);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (preview) {
+      setError(PREVIEW_SUBMIT_NOTE);
+      requestAnimationFrame(() => errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      return;
+    }
     if (attending === null) {
       setError("Let us know whether you can make it.");
       return;
@@ -260,12 +301,8 @@ function RsvpForm({ data, token, onSubmitted }: { data: Data; token: string; onS
   }
 
   return (
-    <Shell>
-      <EventHeader event={event} />
-      <DonationNote note={data.donationNote} />
-
       <form onSubmit={submit} className="card p-6 mt-4 space-y-5">
-        {error && <div className="rounded border border-clay-500/30 bg-clay-500/5 text-clay-600 text-sm px-3 py-2.5">{error}</div>}
+        {error && <div ref={errorRef} className="rounded border border-clay-500/30 bg-clay-500/5 text-clay-600 text-sm px-3 py-2.5">{error}</div>}
 
         <div>
           <label className="label">{attendingQ?.label || "Will you be attending?"}</label>
@@ -346,8 +383,6 @@ function RsvpForm({ data, token, onSubmitted }: { data: Data; token: string; onS
           </>
         )}
       </form>
-      {data.seating && <GuestSeatingCard seating={data.seating} />}
-    </Shell>
   );
 }
 
