@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { EnvelopeMark } from "@/components/EnvelopeMark";
-import { formatDate, formatTime } from "@/lib/utils";
 import { personExtraGuests } from "@/lib/guest-allowance";
 import { GuestSeatingCard } from "@/components/rsvp/GuestSeating";
+import { EventHeader } from "@/components/rsvp/EventHeader";
+export { EventHeader };
 import type { GuestSeating } from "@/lib/models/seating";
 import type { GuestBlockSetting, GuestProgram } from "@/lib/guest-page";
 import { PREVIEW_SUBMIT_NOTE, useGuestPreview, withPreviewEdits } from "@/components/rsvp/preview";
@@ -145,27 +146,6 @@ export function DonationNote({ note }: { note: { label: string; message: string 
     <div className="card mt-4 border-moss-100 bg-moss-50/60 px-5 py-4">
       <p className="text-xs font-medium uppercase tracking-wide text-moss-600">{note.label}</p>
       <p className="mt-1 text-sm text-ink-soft leading-relaxed whitespace-pre-line">{note.message}</p>
-    </div>
-  );
-}
-
-export function EventHeader({ event }: { event: any }) {
-  const where =
-    event.location_type === "virtual"
-      ? "Virtual event — link provided after you RSVP"
-      : [event.venue_name, event.address, event.city, event.state].filter(Boolean).join(", ") || "Location to be announced";
-
-  return (
-    <div className="card p-6">
-      <p className="text-xs text-ink-faint">{formatDate(event.event_date)}</p>
-      <h1 className="mt-1 font-serif text-2xl text-ink leading-tight">{event.name}</h1>
-      <p className="mt-2 text-sm text-ink-soft">{formatTime(event.event_time)}{event.end_time ? ` – ${formatTime(event.end_time)}` : ""}</p>
-      <p className="text-sm text-ink-soft">{where}</p>
-      {event.description && <p className="mt-3 text-sm text-ink-soft leading-relaxed">{event.description}</p>}
-      {event.dress_code && <p className="mt-2 text-xs text-ink-faint">Dress code: {event.dress_code}</p>}
-      {event.rsvp_deadline && (
-        <p className="mt-3 text-xs text-brass-600">Please respond by {new Date(event.rsvp_deadline).toLocaleString()}</p>
-      )}
     </div>
   );
 }

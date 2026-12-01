@@ -468,6 +468,10 @@ Settings → `GuestPageSettings` (owner/admin edit, viewers read-only; `GET/PATC
   forms' submit is a no-op in preview. Any new guest-page write path must check `useGuestPreview()`
   the same way, or the preview would submit for real.
 
+- **Venue link**: the location line on `/r/`, `/g/` and `/e/` is `VenueLink` — opens the guest's maps
+  app (`lib/maps.ts`: Apple Maps on Apple devices, `geo:` on Android, Google Maps web otherwise). It
+  renders a Google Maps link first and switches after mount, so the server render never mismatches.
+
 ### Messages tab
 
 `src/components/messages/CommunicationsCenter.tsx` → `POST /api/events/[id]/communications` with
