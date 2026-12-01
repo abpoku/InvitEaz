@@ -22,7 +22,8 @@ function Row({ icon: Icon, label, children }: { icon: typeof Clock; label: strin
 /** The event card at the top of every guest page (/r/, /g/, /e/). */
 export function EventHeader({ event }: { event: any }) {
   const virtual = event.location_type === "virtual";
-  const deadline = event.rsvp_deadline ? new Date(event.rsvp_deadline) : null;
+  // Planners can hide the deadline (Settings → "Show the deadline to guests"); it's still enforced.
+  const deadline = event.rsvp_deadline && event.show_rsvp_deadline !== 0 ? new Date(event.rsvp_deadline) : null;
   return (
     <div className="card p-6">
       <h1 className="font-serif text-2xl text-ink leading-tight">{event.name}</h1>

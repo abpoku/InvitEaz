@@ -32,6 +32,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
   ]) {
     if (body[key] !== undefined) patch[key] = body[key];
   }
+  if (body.show_rsvp_deadline !== undefined) patch.show_rsvp_deadline = body.show_rsvp_deadline ? 1 : 0;
   // The explicit guest allowance is the source of truth; default_plus_one_policy is derived from it
   // (never accepted on its own alongside it) so the two columns can't drift apart.
   if (body.guest_allowance_mode !== undefined || body.default_plus_one_policy !== undefined) {

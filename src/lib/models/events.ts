@@ -62,6 +62,7 @@ export interface EventRow {
   seating_visible: number;
   program_outline: string | null;
   guest_page_layout: string | null;
+  show_rsvp_deadline: number;
   created_at: string;
   updated_at: string;
 }
@@ -178,6 +179,7 @@ export async function updateEvent(id: string, patch: Partial<EventRow>) {
     "seating_visible",
     "program_outline",
     "guest_page_layout",
+    "show_rsvp_deadline",
   ];
   const keys = Object.keys(patch).filter((k) => allowed.includes(k));
   if (keys.length === 0) return;

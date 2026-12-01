@@ -16,6 +16,7 @@ export function EventSettingsForm({ event }: { event: EventRow }) {
     organizer_name: event.organizer_name || "", organizer_contact: event.organizer_contact || "",
     instructions: event.instructions || "", dress_code: event.dress_code || "",
     rsvp_deadline: event.rsvp_deadline ? toLocalInput(event.rsvp_deadline) : "",
+    show_rsvp_deadline: event.show_rsvp_deadline !== 0,
     visibility: event.visibility,
     guest_allowance_mode: eventGuestAllowance(event).mode,
     guest_allowance_count: Math.max(1, eventGuestAllowance(event).count),
@@ -94,6 +95,11 @@ export function EventSettingsForm({ event }: { event: EventRow }) {
         <div>
           <label className="label">RSVP deadline</label>
           <input type="datetime-local" className="input" value={form.rsvp_deadline} onChange={(e) => set("rsvp_deadline", e.target.value)} />
+          <label className="mt-2 flex items-center gap-2 text-xs text-ink-soft cursor-pointer">
+            <input type="checkbox" checked={form.show_rsvp_deadline} onChange={(e) => set("show_rsvp_deadline", e.target.checked)} />
+            Show the deadline to guests
+          </label>
+          {!form.show_rsvp_deadline && <p className="mt-1 text-xs text-ink-faint">Hidden from invitation pages. RSVPs still close at this time.</p>}
         </div>
         <div>
           <label className="label">Who can RSVP</label>

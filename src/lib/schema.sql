@@ -381,6 +381,8 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS seating_visible INTEGER NOT NULL DEF
 -- NULL = default layout).
 ALTER TABLE events ADD COLUMN IF NOT EXISTS program_outline TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS guest_page_layout TEXT;
+-- Whether guest pages show "Please respond by …" (display only; the deadline is enforced either way).
+ALTER TABLE events ADD COLUMN IF NOT EXISTS show_rsvp_deadline INTEGER NOT NULL DEFAULT 1;
 
 -- Everything on the floor plan: tables (kind 'table', with a capacity) and fixtures (stage, bar, …).
 -- x/y/width/height are in floor units (1 unit ≈ 1px at 100% zoom), x/y the top-left corner before

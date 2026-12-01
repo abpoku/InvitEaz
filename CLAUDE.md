@@ -468,6 +468,9 @@ Settings → `GuestPageSettings` (owner/admin edit, viewers read-only; `GET/PATC
   forms' submit is a no-op in preview. Any new guest-page write path must check `useGuestPreview()`
   the same way, or the preview would submit for real.
 
+- **RSVP deadline display** is optional: `events.show_rsvp_deadline` (default 1; Settings → "Show the
+  deadline to guests") only hides the "Please respond by" strip in `EventHeader` — the deadline is
+  still enforced everywhere.
 - **Venue link**: the location line on `/r/`, `/g/` and `/e/` is `VenueLink` — opens the guest's maps
   app (`lib/maps.ts`: Apple Maps on Apple devices, `geo:` on Android, Google Maps web otherwise). It
   renders a Google Maps link first and switches after mount, so the server render never mismatches.
