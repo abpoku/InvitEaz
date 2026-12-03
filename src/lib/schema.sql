@@ -453,3 +453,25 @@ CREATE TABLE IF NOT EXISTS event_files (
   uploaded_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_event_files_kind ON event_files(event_id, kind);
+
+-- Support teams (Overview → Support teams, owner-only): named groups of helpers — protocol, ushers,
+-- finance — each with its own access level per feature (JSON {feature: level}, read through
+-- normalizePermissions in lib/team-access.ts so a stored value can never grant more than it says).
+-- A team's members are event_members rows with role 'support' and team_id set. link_token is the
+-- optional no-login check-in link (/checkin/[token]); NULL = no link, and turning it off or
+-- regenerating it kills the old one.
+CREATE TABLE IF NOT EXISTS support_teams (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  permissions TEXT NOT NULL DEFAULT '{}',
+  link_token TEXT,
+  created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+);
+CREATE INDEX IF NOT EXISTS idx_support_teams_event ON support_teams(event_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_support_teams_link ON support_teams(link_token);
+ALTER TABLE event_members ADD COLUMN IF NOT EXISTS team_id TEXT REFERENCES support_teams(id) ON DELETE CASCADE;
+
+-- Guest check-in (Check-in tab, or a team's check-in link): when the guest arrived and who let them in.
+ALTER TABLE invitees ADD COLUMN IF NOT EXISTS checked_in_at TEXT;
+ALTER TABLE invitees ADD COLUMN IF NOT EXISTS checked_in_by TEXT;

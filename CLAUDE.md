@@ -77,10 +77,48 @@ page/route uses for this. **Never import a value (only `import type`) from
 `@/lib/db` (`pg`), which must never reach a client bundle; inline the two-role check
 directly if a client component needs it (see `EventTabs.tsx`).
 
+A fifth role, `support`, belongs to a **support team** — see "Support teams & check-in" below. It has
+no rank and no clone; its access is per feature, from its team.
+
 Only the event owner can add/remove `admin`/`viewer`/`lead_planner`, but a clone's own
 `lead_planner` can additionally add/remove `co_planner`s scoped to their own clone (see
 `POST`/`DELETE /api/events/[id]/members[/​[memberId]]` — both routes try full owner
 authority first, then fall back to this restricted path).
+
+### Support teams & check-in
+
+Overview → **Support teams** (`SupportTeamsManager`, owner-only API under `/api/events/[id]/teams`):
+named teams (Protocol, Ushers…) in `support_teams`, each with a level per feature in `permissions`
+(JSON). Members are `event_members` rows with `role = 'support'` and `team_id`, invited by email like
+co-planners (and claimed the same way on sign-up). They are left out of `listMembers` and don't count
+toward the plan's co-planner limit; one person can hold only one role per event.
+
+- **`lib/team-access.ts` is the single source of truth**: `FEATURES` (checkin, guests, tickets,
+  seating, messages, reports, each with ordered levels, e.g. tickets `none < view < share < payments`),
+  `permissionsFor(membership)` (planner roles map to the fixed access they always had, support to its
+  team's levels via `normalizePermissions`), and `hasLevel()`. Tabs (`EventTabs` `perms` prop), pages
+  (`getEventAccess()` in `session.ts`, plus `NoAccess`) and routes all ask it.
+- **Routes are closed to support by default.** `requireAssemblyScope(eventId, need?)` refuses a
+  `support` member unless the route names what it needs (`["guests", "edit"]`, or a list meaning any
+  one) and the team has it; planner roles ignore `need`. So a **new assembly-scoped route must pass a
+  `need`** or support teams simply can't use it. `requireEventRole` always refuses support (no rank);
+  `requireSeatingAccess` maps seating `view`/`edit` (edit = seat anyone, applied at once, never the
+  layout). Reports and the report export leave ticket money out for a team without Tickets access
+  (`getReportData(..., { includeTickets })`).
+- **Check-in**: `invitees.checked_in_at`/`checked_in_by`; `models/checkin.ts` (list, set, resolve a
+  scanned code), pure helpers in `lib/checkin.ts`, UI `components/checkin/` (`CheckInManager`, camera
+  `QrScanner`: BarcodeDetector where available, `jsqr` otherwise). The Check-in tab is open to every
+  planner role (clone planners for their clone; viewers read-only). Tables and balances show only
+  with the viewer's own Seating / Tickets view access.
+- **The QR code is the guest's own link** (`/r/<token>`, or `/g/<token>` for a household): the
+  `checkin` guest-page block (`CheckinCard`, shown once they're attending) renders it, and the scanner
+  resolves either. No separate check-in token exists.
+- **No-login check-in link**: `support_teams.link_token` → `/checkin/[token]` + `/api/checkin/[token]`
+  (`lib/checkin-link.ts`). It opens check-in only, with the team's levels; the volunteer types a name
+  (sent as `X-Checkin-By`), recorded in `checked_in_by`. Turning it off or replacing it kills the old token.
+- **Share ticket link** (Tickets tab ⋮, tickets `share`+): `GET .../ticketing/link` returns the
+  invitee's `/r/` or household's `/g/` link, shown with Copy / Text / QR (`ShareTicketLinkModal`).
+  Messages has a history-only mode (`canSend`) for viewers and `messages: view` teams.
 
 ### Core data model
 
@@ -451,8 +489,8 @@ Settings → `GuestPageSettings` (owner/admin edit, viewers read-only; `GET/PATC
   `BYTEA` in Postgres — no storage service). PDF/PNG/JPEG/WebP, **4 MB cap** because Vercel rejects
   request bodies over 4.5 MB. Guests fetch it with their own token (`/api/rsvp/[token]/program-file`,
   `/api/g/[token]/program-file`); planners via `.../guest-page/program-file`.
-- **Layout**: `events.guest_page_layout` (JSON, NULL = `DEFAULT_GUEST_LAYOUT`) orders five blocks —
-  `rsvp`, `seating`, `program`, `household`, `payment` — each with visible / collapsible / start
+- **Layout**: `events.guest_page_layout` (JSON, NULL = `DEFAULT_GUEST_LAYOUT`) orders six blocks —
+  `rsvp`, `seating`, `checkin`, `program`, `household`, `payment` — each with visible / collapsible / start
   collapsed. Always read it through `normalizeLayout()` (drops unknown ids, appends missing blocks,
   forces `rsvp` visible), so a stored value can never break the page. The event header (and group
   banner, donation note) always sit above the blocks.

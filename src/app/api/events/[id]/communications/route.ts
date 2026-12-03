@@ -7,7 +7,7 @@ import { twilioConfigured } from "@/lib/sms";
 import { sendInvitationEmail, sendReminderEmail, sendCustomEmail, sendInvitationSms, sendReminderSms, sendCustomSms } from "@/lib/notify";
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["messages", "view"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   return NextResponse.json({ communications: await listCommunications(params.id, access.assemblyId) });
 }
@@ -20,7 +20,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
  *  - "phone_prepare": the checklist for "Text from my phone" (nothing is sent by InvitEaz).
  *  - "phone_log": records how many of those texts the planner opened on their phone. */
 export async function POST(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["messages", "send"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 

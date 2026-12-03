@@ -9,7 +9,7 @@ export { EventHeader };
 import type { GuestSeating } from "@/lib/models/seating";
 import type { GuestBlockSetting, GuestProgram } from "@/lib/guest-page";
 import { PREVIEW_SUBMIT_NOTE, useGuestPreview, withPreviewEdits } from "@/components/rsvp/preview";
-import { GuestBlocks, HouseholdCard, ProgramCard, TicketSummary, type GuestRsvpStatus, type GuestTickets } from "@/components/rsvp/GuestBlocks";
+import { CheckinCard, GuestBlocks, HouseholdCard, ProgramCard, TicketSummary, type GuestCheckin, type GuestRsvpStatus, type GuestTickets } from "@/components/rsvp/GuestBlocks";
 
 export interface Question {
   id: string; label: string; type: string; options_json: string | null; required: number; show_if_attending: "yes" | "no" | null;
@@ -26,6 +26,7 @@ interface Data {
   donationNote: { label: string; message: string } | null;
   seating: GuestSeating | null;   // their table, once the planner shares seating (null if declined/unseated)
   program: GuestProgram | null;   // planner's program outline / file, null when there's none
+  checkin: GuestCheckin | null;   // their check-in QR code, once they've said they're attending
   household: { name: string; members: { id: string; name: string; status: GuestRsvpStatus }[] } | null;
   tickets: GuestTickets | null;   // their (or their group's) balance, null when ticketing is off
   layout: GuestBlockSetting[];    // block order / visibility / collapsing (Settings → Guest page)
@@ -94,6 +95,7 @@ export function RsvpExperience({ token }: { token: string }) {
         blocks={{
           rsvp,
           seating: data.seating && <GuestSeatingCard seating={data.seating} />,
+          checkin: data.checkin && <CheckinCard checkin={data.checkin} />,
           program: data.program && <ProgramCard program={data.program} fileUrl={preview?.fileUrl ?? `/api/rsvp/${token}/program-file`} />,
           household: data.household && data.household.members.length > 1 && <HouseholdCard name={data.household.name} members={data.household.members} />,
           payment: data.tickets && <TicketSummary tickets={data.tickets} group={!!data.invitee?.group_id} />,

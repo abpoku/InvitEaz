@@ -10,6 +10,7 @@ import { EventTabs } from "@/components/EventTabs";
 import { EventHeaderStats } from "@/components/EventHeaderStats";
 import { PageFrame } from "@/components/PageFrame";
 import { countPendingRequests } from "@/lib/models/seating";
+import { hasLevel, permissionsFor } from "@/lib/team-access";
 
 export default async function EventLayout({ children, params }: { children: React.ReactNode; params: { id: string } }) {
   const user = await getCurrentUser();
@@ -38,6 +39,11 @@ export default async function EventLayout({ children, params }: { children: Reac
       ]))
     : undefined;
 
+  const perms = permissionsFor(membership);
+  // Headcount in the header is guest-list information: a support team sees it only with Guest list,
+  // Reports or Check-in access.
+  const showStats = membership.role !== "support" || (["guests", "reports", "checkin"] as const).some((f) => hasLevel(perms, f, "view"));
+
   // Seating changes clone planners asked for — only the owner can approve, so only the owner gets the badge.
   const seatingPending = membership.role === "owner" ? await countPendingRequests(params.id) : 0;
 
@@ -52,6 +58,7 @@ export default async function EventLayout({ children, params }: { children: Reac
               <h1 className="font-serif text-2xl text-ink break-words">{event.name}</h1>
               <StatusBadge status={status} />
               {assembly && <span className="chip bg-wine-500/10 text-wine-600">{assembly.name}</span>}
+              {membership.team_name && <span className="chip bg-wine-500/10 text-wine-600">{membership.team_name} team</span>}
             </div>
             <p className="mt-1 text-sm text-ink-soft">
               {formatDateShort(event.event_date)} at {formatTime(event.event_time)}
@@ -61,10 +68,10 @@ export default async function EventLayout({ children, params }: { children: Reac
           <EventActions event={event} status={status} role={membership.role} />
         </div>
 
-        <EventHeaderStats stats={stats} byClone={byClone} />
+        {showStats && <EventHeaderStats stats={stats} byClone={byClone} />}
 
         <nav className="mt-4 -mb-4 sm:mt-6 sm:-mb-6 max-sm:-mx-4">
-          <EventTabs eventId={params.id} role={membership.role} seatingAccess={!!membership.seating_access} seatingPending={seatingPending} />
+          <EventTabs eventId={params.id} role={membership.role} perms={perms} seatingPending={seatingPending} />
         </nav>
         </PageFrame>
       </div>

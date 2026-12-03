@@ -12,7 +12,7 @@ const schema = z.object({
 });
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "view"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   return NextResponse.json({ fields: await listInviteeFields(params.id) });
 }

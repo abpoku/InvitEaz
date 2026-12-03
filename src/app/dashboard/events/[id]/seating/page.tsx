@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { getEventById, getMembership, isCloneScopedRole } from "@/lib/models/events";
 import { requireUser } from "@/lib/session";
+import { hasLevel, permissionsFor } from "@/lib/team-access";
+import { NoAccess } from "@/components/NoAccess";
 import { SeatingManager } from "@/components/seating/SeatingManager";
 
 export default async function SeatingPage({ params }: { params: { id: string } }) {
@@ -9,6 +11,9 @@ export default async function SeatingPage({ params }: { params: { id: string } }
   const event = await getEventById(params.id);
   if (!membership || !event) notFound();
 
+  if (membership.role === "support" && !hasLevel(permissionsFor(membership), "seating", "view")) {
+    return <NoAccess title="Seating" what="seating" />;
+  }
   if (isCloneScopedRole(membership.role) && !membership.seating_access) {
     return (
       <div className="p-4 sm:p-8">

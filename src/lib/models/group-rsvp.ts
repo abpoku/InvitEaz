@@ -13,6 +13,7 @@ import { groupExtraGuests } from "@/lib/guest-allowance";
 import { donationNoteFor } from "@/lib/donation-note";
 import { guestSeatingFor } from "@/lib/models/seating";
 import { guestLayoutFor, guestProgramFor } from "@/lib/models/guest-page";
+import { guestCheckinFor } from "@/lib/models/checkin";
 import { isPastDeadline, fullName } from "@/lib/utils";
 
 /** The household-level RSVP link (/g/[token]) — one link per group that lets whoever opens it
@@ -124,7 +125,13 @@ export async function loadGroupInvitation(token: string, { markOpened = true }: 
   const latest = members.filter((m) => m.responded_at).sort((a, b) => (b.responded_at! > a.responded_at! ? 1 : -1))[0];
 
   const plannerMembers = members.filter((m) => !m.added_by_guest);
-  const [seating, program] = await Promise.all([guestSeatingFor(event, members.map((m) => m.id)), guestProgramFor(event)]);
+  // The household's check-in code is its group link as a QR code, for whoever in it is attending.
+  const coming = members.filter((m) => m.rsvp_status === "attending").map((m) => m.id);
+  const [seating, program, checkin] = await Promise.all([
+    guestSeatingFor(event, members.map((m) => m.id)),
+    guestProgramFor(event),
+    coming.length ? guestCheckinFor(`/g/${token}`, coming) : null,
+  ]);
   return {
     event: { ...event, effective_status: computeEffectiveStatus(event) },
     group: { id: group.id, name: group.name },
@@ -150,6 +157,7 @@ export async function loadGroupInvitation(token: string, { markOpened = true }: 
     donationNote: donationNoteFor(event),
     seating,
     program,
+    checkin,
     layout: guestLayoutFor(event),
     locked: isLocked(event),
   };

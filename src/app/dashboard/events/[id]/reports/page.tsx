@@ -1,17 +1,18 @@
-import { getMembership, isCloneScopedRole } from "@/lib/models/events";
-import { requireUser } from "@/lib/session";
+import { getEventAccess } from "@/lib/session";
+import { hasLevel } from "@/lib/team-access";
+import { NoAccess } from "@/components/NoAccess";
 import { getReportData } from "@/lib/report-data";
 import { TicketPaymentCards } from "@/components/reports/TicketPaymentCards";
 import { ReportExportMenu, GeneratedStamp } from "@/components/reports/ReportExportMenu";
 import { formatCurrency, formatDateShort, formatNumber } from "@/lib/utils";
 
 export default async function ReportsPage({ params }: { params: { id: string } }) {
-  const user = await requireUser();
-  const membership = await getMembership(params.id, user.id);
-  const isCloneScoped = !!membership && isCloneScopedRole(membership.role);
-  const assemblyId = isCloneScoped ? membership.assembly_id : null;
+  const me = await getEventAccess(params.id);
+  if (!me || !hasLevel(me.perms, "reports", "view")) return <NoAccess title="Reports" what="reports" />;
+  const assemblyId = me.assemblyId;
 
-  const { event, cloneName, stats, adults, children, questionReports, tickets, clones } = await getReportData(params.id, assemblyId);
+  const { event, cloneName, stats, adults, children, questionReports, tickets, clones } =
+    await getReportData(params.id, assemblyId, { includeTickets: hasLevel(me.perms, "tickets", "view") });
   const questions = questionReports.map((r) => r.question);
 
   return (

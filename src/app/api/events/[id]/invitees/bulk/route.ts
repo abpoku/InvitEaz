@@ -6,7 +6,7 @@ import { logAudit } from "@/lib/models/events";
 import { checkTicketCaps, ticketFieldKey } from "@/lib/models/ticket-caps";
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "edit"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 
@@ -51,7 +51,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
 }
 
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "edit"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 

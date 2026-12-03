@@ -1,7 +1,7 @@
 /** The guest invitation page (/r/ and /g/) is built from blocks the planner can reorder, hide, and
  * make collapsible (Settings → Guest page). Pure helpers, safe on client and server. */
 
-export type GuestBlockId = "rsvp" | "seating" | "program" | "household" | "payment";
+export type GuestBlockId = "rsvp" | "seating" | "checkin" | "program" | "household" | "payment";
 
 export interface GuestBlockSetting {
   id: GuestBlockId;
@@ -13,15 +13,16 @@ export interface GuestBlockSetting {
 export const GUEST_BLOCKS: Record<GuestBlockId, { label: string; title: string; hint: string }> = {
   rsvp: { label: "RSVP", title: "Your RSVP", hint: "The RSVP form, or their response once they've sent it. Always shown." },
   seating: { label: "Seating", title: "Your seating", hint: "Their table and where it is in the room — once you turn on \"Show guests their table\" on the Seating tab." },
+  checkin: { label: "Check-in code", title: "Your check-in code", hint: "A QR code the door team scans to check them in. Only shown once they've said they're attending." },
   program: { label: "Program", title: "Program", hint: "The program outline and/or uploaded program file below." },
   household: { label: "Household", title: "Your household", hint: "Everyone in their group and each person's RSVP status. Only for guests in a group." },
   payment: { label: "Payment", title: "Tickets & payment", hint: "Ticket price, amount paid and balance — only while ticketing is on." },
 };
 
-/** Seating first, then program, household, payment — and the RSVP form last. A block with nothing
+/** Seating first, then the check-in code, program, household, payment — and the RSVP form last. A block with nothing
  * to show (no seating shared yet, no program, no group, ticketing off) is skipped, so a guest who
  * hasn't been seated sees the RSVP form near the top anyway. */
-export const DEFAULT_GUEST_LAYOUT: GuestBlockSetting[] = (["seating", "program", "household", "payment", "rsvp"] as GuestBlockId[])
+export const DEFAULT_GUEST_LAYOUT: GuestBlockSetting[] = (["seating", "checkin", "program", "household", "payment", "rsvp"] as GuestBlockId[])
   .map((id) => ({ id, visible: true, collapsible: false, startCollapsed: false }));
 
 const IDS = new Set<string>(Object.keys(GUEST_BLOCKS));

@@ -6,7 +6,7 @@ import { logAudit } from "@/lib/models/events";
 import { validatePaymentDetails } from "@/lib/payment-methods";
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["tickets", "payments"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 
@@ -68,7 +68,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 }
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["tickets", "view"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
 
   const url = new URL(req.url);

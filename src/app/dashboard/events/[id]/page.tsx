@@ -12,21 +12,28 @@ import { AssembliesManager } from "@/components/assemblies/AssembliesManager";
 import { LeadPlannerCoPlanners } from "@/components/assemblies/LeadPlannerCoPlanners";
 import { FormBuilder } from "@/components/rsvp-form/FormBuilder";
 import { TicketingManager } from "@/components/ticketing/TicketingManager";
+import { SupportTeamsManager } from "@/components/teams/SupportTeamsManager";
+import { listTeams } from "@/lib/models/support-teams";
+import { describePermissions, permissionsFor } from "@/lib/team-access";
 
 export default async function EventOverviewPage({ params }: { params: { id: string } }) {
   const user = await requireUser();
   const membership = await getMembership(params.id, user.id);
   const isLeadPlanner = membership?.role === "lead_planner";
   const isCloneScoped = !!membership && isCloneScopedRole(membership.role);
+  const isSupport = membership?.role === "support";
+  // Support teams see the event details and their own access — none of the planning setup below.
+  const planner = !isCloneScoped && !isSupport;
   const assemblyId = isCloneScoped ? membership!.assembly_id : null;
 
   const event = (await getEventById(params.id))!;
   const isOwner = event.owner_id === user.id;
-  const invitees = await listInvitees(params.id, assemblyId);
+  const invitees = planner ? await listInvitees(params.id, assemblyId) : [];
   const questions = await listQuestions(params.id);
-  const [assemblies, members] = isCloneScoped ? [[], []] : await Promise.all([listAssemblies(params.id), listMembers(params.id)]);
-  const ticketingConfig = isCloneScoped ? null : await getTicketingConfig(params.id);
-  const dropdownFields = isCloneScoped
+  const [assemblies, members] = !planner ? [[], []] : await Promise.all([listAssemblies(params.id), listMembers(params.id)]);
+  const ticketingConfig = !planner ? null : await getTicketingConfig(params.id);
+  const teams = planner && isOwner ? await listTeams(params.id) : [];
+  const dropdownFields = !planner
     ? []
     : (await listInviteeFields(params.id)).filter((f) => f.kind === "custom" && f.field_type === "dropdown" && f.active && f.id !== ticketingConfig?.field?.id);
 
@@ -41,7 +48,7 @@ export default async function EventOverviewPage({ params }: { params: { id: stri
     <div className="p-4 sm:p-8 mx-auto max-w-6xl grid lg:grid-cols-[1fr_320px] gap-6 sm:gap-8">
       <div className="space-y-6">
         {/* Publishing is a master-planner concern — clone-scoped roles have nothing to do with any of these steps. */}
-        {event.status === "draft" && !isCloneScoped && (
+        {event.status === "draft" && planner && (
           <div className="card p-6">
             <p className="font-serif text-lg text-ink">Get ready to publish</p>
             <ul className="mt-4 space-y-2.5">
@@ -97,13 +104,26 @@ export default async function EventOverviewPage({ params }: { params: { id: stri
           </dl>
         </div>
 
-        {!isCloneScoped && (
+        {isSupport && (
+          <div className="card p-6">
+            <p className="font-serif text-lg text-ink">Your access</p>
+            <p className="mt-1 text-sm text-ink-soft">
+              You&apos;re on the <span className="text-ink">{membership!.team_name}</span> team. The event owner chose what your team can see and do:
+            </p>
+            <ul className="mt-3 space-y-1.5 text-sm">
+              {describePermissions(permissionsFor(membership!)).map((line) => <li key={line} className="text-ink">• {line}</li>)}
+              {describePermissions(permissionsFor(membership!)).length === 0 && <li className="text-ink-faint">Nothing yet. Ask the event owner to give your team access.</li>}
+            </ul>
+          </div>
+        )}
+
+        {planner && (
           <div id="rsvp-form-section">
             <FormBuilder eventId={params.id} />
           </div>
         )}
 
-        {!isCloneScoped && ticketingConfig && (
+        {planner && ticketingConfig && (
           <TicketingManager
             eventId={params.id}
             canManage={membership?.role === "owner" || membership?.role === "admin"}
@@ -112,7 +132,7 @@ export default async function EventOverviewPage({ params }: { params: { id: stri
           />
         )}
 
-        {!isCloneScoped && (
+        {planner && (
           <AssembliesManager
             eventId={params.id}
             canManage={membership?.role === "owner" || membership?.role === "admin"}
@@ -121,6 +141,8 @@ export default async function EventOverviewPage({ params }: { params: { id: stri
             initialMembers={members as any}
           />
         )}
+
+        {planner && isOwner && <SupportTeamsManager eventId={params.id} initialTeams={teams} />}
 
         {isLeadPlanner && membership!.assembly_id && (
           <LeadPlannerCoPlanners eventId={params.id} assemblyId={membership!.assembly_id} />

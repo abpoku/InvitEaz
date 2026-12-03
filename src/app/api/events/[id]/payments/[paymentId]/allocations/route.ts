@@ -8,7 +8,7 @@ import { logAudit } from "@/lib/models/events";
  * list removes the split (the whole payment goes back to being shared equally). Scope is derived
  * from the payment's own stored group, never from the request body. */
 export async function PUT(req: Request, { params }: { params: { id: string; paymentId: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["tickets", "payments"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 

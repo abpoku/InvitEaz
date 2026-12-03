@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext, useState } from "react";
-import { ChevronDown, FileText } from "lucide-react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
+import { CheckCircle2, ChevronDown, FileText } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { GUEST_BLOCKS, normalizeLayout, type GuestBlockId, type GuestBlockSetting, type GuestProgram } from "@/lib/guest-page";
 
@@ -13,6 +14,7 @@ export type GuestTickets = {
   donation: { label: string; cents: number } | null;
 };
 export type GuestRsvpStatus = "attending" | "declined" | "maybe" | null;
+export type GuestCheckin = { path: string; checkedIn: boolean };
 
 /** The guest page's arrangeable part: each block in the planner's order (Settings → Guest page),
  * skipping hidden ones and ones with nothing to show (null). Collapsible blocks get a header the
@@ -181,6 +183,33 @@ export function TicketSummary({ tickets, group }: { tickets: GuestTickets; group
         </p>
       )}
       <p className="mt-3 text-xs text-ink-faint">Payments are recorded by the organizer. Contact them with any questions about your balance.</p>
+    </div>
+  );
+}
+
+/** The guest's (or household's) own invitation link as a QR code: the door team scans it on the
+ * Check-in tab or a team check-in link. Shown only to guests who are attending. */
+export function CheckinCard({ checkin, household }: { checkin: GuestCheckin; household?: boolean }) {
+  const titled = useContext(TitledByHeader);
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  return (
+    <div className="card p-6 mt-4">
+      {!titled && <p className="font-serif text-lg text-ink">Your check-in code</p>}
+      {checkin.checkedIn ? (
+        <p className={cn(!titled && "mt-3", "flex items-center gap-2 text-sm text-moss-600")}>
+          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />{household ? "Your household is" : "You're"} checked in. Enjoy the event!
+        </p>
+      ) : (
+        <div className={cn(!titled && "mt-3", "flex flex-col items-center gap-3 text-center")}>
+          <div className="rounded-lg border border-paper-line bg-white p-3">
+            {origin ? <QRCodeSVG value={`${origin}${checkin.path}`} size={180} fgColor="#1E2233" /> : <div className="h-[180px] w-[180px]" />}
+          </div>
+          <p className="text-sm text-ink-soft">
+            Show this at the door to check in{household ? " everyone in your household who's coming" : ""}. Turning up your screen brightness helps it scan.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

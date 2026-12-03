@@ -9,7 +9,7 @@ import type { GuestSeating } from "@/lib/models/seating";
 import type { GuestBlockSetting, GuestProgram } from "@/lib/guest-page";
 import { PREVIEW_SUBMIT_NOTE, useGuestPreview, withPreviewEdits } from "@/components/rsvp/preview";
 import { ClosedCard } from "@/components/rsvp/RsvpExperience";
-import { GuestBlocks, HouseholdCard, ProgramCard, StatusChip, TicketSummary } from "@/components/rsvp/GuestBlocks";
+import { CheckinCard, GuestBlocks, HouseholdCard, ProgramCard, StatusChip, TicketSummary, type GuestCheckin } from "@/components/rsvp/GuestBlocks";
 
 interface Member {
   id: string;
@@ -40,6 +40,7 @@ interface Data {
   donationNote: { label: string; message: string } | null;
   seating: GuestSeating | null;   // the household's tables, once the planner shares seating
   program: GuestProgram | null;
+  checkin: GuestCheckin | null;   // the household's check-in QR code, once anyone in it is attending
   layout: GuestBlockSetting[];
 }
 
@@ -108,6 +109,7 @@ export function GroupRsvpExperience({ token }: { token: string }) {
         blocks={{
           rsvp,
           seating: data.seating && <GuestSeatingCard seating={data.seating} household />,
+          checkin: data.checkin && <CheckinCard checkin={data.checkin} household />,
           program: data.program && <ProgramCard program={data.program} fileUrl={preview?.fileUrl ?? `/api/g/${token}/program-file`} />,
           // The form already lists everyone, so the household list only shows alongside a response.
           household: !showForm && (

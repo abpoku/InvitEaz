@@ -13,7 +13,7 @@ async function canManagePayment(paymentId: string, eventId: string, assemblyId: 
 }
 
 export async function PATCH(req: Request, { params }: { params: { id: string; paymentId: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["tickets", "payments"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
   if (!(await canManagePayment(params.paymentId, params.id, access.assemblyId))) {
@@ -86,7 +86,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string; pa
 }
 
 export async function DELETE(_req: Request, { params }: { params: { id: string; paymentId: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["tickets", "payments"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
   if (!(await canManagePayment(params.paymentId, params.id, access.assemblyId))) {

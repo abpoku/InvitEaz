@@ -5,6 +5,7 @@ import { donationNoteFor } from "@/lib/donation-note";
 import { guestSeatingFor } from "@/lib/models/seating";
 import { guestHouseholdFor, guestLayoutFor, guestProgramFor } from "@/lib/models/guest-page";
 import { guestTicketsFor } from "@/lib/models/ticketing";
+import { guestCheckinFor } from "@/lib/models/checkin";
 
 /** Everything the individual invitation page (/r/[token]) shows. `markOpened: false` is the
  * planner's preview (Settings → Guest page), which must not count as the guest opening it. */
@@ -22,11 +23,13 @@ export async function loadRsvpPage(token: string, { markOpened = true }: { markO
   const latest = await getLatestResponse(invitation.id);
   const answers = latest ? await getAnswersForResponse(latest.id) : [];
   const members = invitation.invitee?.group_id ? await groupMembers(invitation.invitee.group_id) : [];
-  const [seating, program, household, tickets] = await Promise.all([
+  const [seating, program, household, tickets, checkin] = await Promise.all([
     invitation.invitee ? guestSeatingFor(event, [invitation.invitee.id]) : null,
     guestProgramFor(event),
     guestHouseholdFor(invitation.invitee?.group_id),
     guestTicketsFor(event.id, invitation.invitee),
+    // The check-in code is their own link as a QR code — shown once they've said they're coming.
+    invitation.invitee && latest?.rsvp_status === "attending" ? guestCheckinFor(`/r/${token}`, [invitation.invitee.id]) : null,
   ]);
 
   const locked = event.status === "cancelled"
@@ -45,6 +48,7 @@ export async function loadRsvpPage(token: string, { markOpened = true }: { markO
       program,
       household,
       tickets,
+      checkin,
       layout: guestLayoutFor(event),
       existingResponse: latest ? { ...latest, answers } : null,
       locked,

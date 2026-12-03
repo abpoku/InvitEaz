@@ -5,26 +5,29 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import type { Role } from "@/lib/models/events";
+import type { Feature, Permissions } from "@/lib/team-access";
 
-const TABS = [
-  { href: "", label: "Overview", masterOnly: false },
-  { href: "/invitees", label: "Invitees", masterOnly: false },
-  { href: "/tickets", label: "Tickets", masterOnly: false },
-  { href: "/messages", label: "Messages", masterOnly: false },
-  { href: "/reports", label: "Reports", masterOnly: false },
-  { href: "/seating", label: "Seating", masterOnly: false },
-  { href: "/settings", label: "Settings", masterOnly: true },
+// `feature`: shown only to people with at least view access to it (lib/team-access.ts — planner roles
+// map to their usual access there, support teams to whatever the owner gave the team).
+const TABS: { href: string; label: string; feature?: Feature; plannersOnly?: boolean }[] = [
+  { href: "", label: "Overview" },
+  { href: "/invitees", label: "Invitees", feature: "guests" },
+  { href: "/checkin", label: "Check-in", feature: "checkin" },
+  { href: "/tickets", label: "Tickets", feature: "tickets" },
+  { href: "/messages", label: "Messages", feature: "messages" },
+  { href: "/reports", label: "Reports", feature: "reports" },
+  { href: "/seating", label: "Seating", feature: "seating" },
+  { href: "/settings", label: "Settings", plannersOnly: true },
 ];
 
-export function EventTabs({ eventId, role, seatingAccess, seatingPending = 0 }: { eventId: string; role: Role; seatingAccess: boolean; seatingPending?: number }) {
+export function EventTabs({ eventId, role, perms, seatingPending = 0 }: { eventId: string; role: Role; perms: Permissions; seatingPending?: number }) {
   const pathname = usePathname();
   const base = `/dashboard/events/${eventId}`;
-  // Clone-scoped roles (lead_planner, co_planner) lose these tabs — existing owner/admin/viewer behavior is unchanged.
-  // (Inlined rather than importing isCloneScopedRole from "@/lib/models/events" — that module also
-  // exports the pg-backed query helpers, which must never end up in a client bundle.)
-  const isCloneScoped = role === "lead_planner" || role === "co_planner";
-  // Seating is opt-in for clone-scoped planners: the owner turns it on per person.
-  const tabs = TABS.filter((t) => (!t.masterOnly || !isCloneScoped) && (t.href !== "/seating" || !isCloneScoped || seatingAccess));
+  // Settings is for full-event planners only: clone-scoped roles and support teams never get it.
+  // (Role literals inlined rather than importing isCloneScopedRole from "@/lib/models/events" — that
+  // module also exports the pg-backed query helpers, which must never end up in a client bundle.)
+  const fullEvent = role === "owner" || role === "admin" || role === "viewer";
+  const tabs = TABS.filter((t) => (!t.plannersOnly || fullEvent) && (!t.feature || perms[t.feature] !== "none"));
 
   // On a phone the tabs scroll sideways. Bring the active one into view (Tickets, Messages… start
   // off-screen otherwise), and fade the edge that has more tabs beyond it.

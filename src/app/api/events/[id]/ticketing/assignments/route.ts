@@ -10,7 +10,7 @@ import { logAudit } from "@/lib/models/events";
  * viewers blocked) — unlike tier *pricing*, which stays full-event admin on Overview. All-or-nothing:
  * one unknown tier or out-of-scope invitee rejects the whole request. */
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["tickets", "payments"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 

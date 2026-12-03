@@ -6,6 +6,8 @@ import { listInviteeFields } from "@/lib/models/invitee-fields";
 import { listAssemblies } from "@/lib/models/assemblies";
 import { linkedTicketFieldId } from "@/lib/models/ticketing";
 import { inviteeRsvpExtras } from "@/lib/models/rsvp";
+import { hasLevel } from "@/lib/team-access";
+import { NoAccess } from "@/components/NoAccess";
 
 export default async function InviteesPage({ params }: { params: { id: string } }) {
   const event = (await getEventById(params.id))!;
@@ -16,7 +18,8 @@ export default async function InviteesPage({ params }: { params: { id: string } 
   // routes (GET invitees/invitee-fields/assemblies/ticketing/groups); later refreshes still go
   // through them via InviteesManager's load().
   let initialData: InviteesInitialData | undefined;
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "view"]);
+  if (!access.ok && access.status === 403) return <NoAccess title="Invitees" what="the guest list" />;
   if (access.ok) {
     const scoped = !!access.assemblyId;
     const [invitees, fields, assemblies, ticketFieldId, groups] = await Promise.all([
@@ -37,7 +40,8 @@ export default async function InviteesPage({ params }: { params: { id: string } 
     };
   }
 
-  // Viewers get a read-only list; every write route refuses them anyway.
-  const canMutate = access.ok && access.role !== "viewer";
+  // Viewers (and support teams with view-only Guest list access) get a read-only list; every write
+  // route refuses them anyway.
+  const canMutate = access.ok && access.role !== "viewer" && hasLevel(access.perms, "guests", "edit");
   return <InviteesManager eventId={params.id} groupRsvpMode={event.group_rsvp_mode} nameFormat={event.invitee_name_format} eventName={event.name} initialData={initialData} canMutate={canMutate} />;
 }

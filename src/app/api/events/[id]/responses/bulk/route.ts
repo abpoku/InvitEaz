@@ -8,7 +8,7 @@ import { checkTicketCaps, inviteeIdForInvitation } from "@/lib/models/ticket-cap
 const VALID_STATUSES = ["attending", "declined", "maybe"];
 
 export async function PATCH(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "edit"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
 

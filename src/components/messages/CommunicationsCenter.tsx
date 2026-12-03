@@ -54,13 +54,14 @@ async function postJson(url: string, body: unknown, init?: RequestInit): Promise
 }
 
 export function CommunicationsCenter({
-  eventId, eventName, groups, assemblies, twilioConfigured,
+  eventId, eventName, groups, assemblies, twilioConfigured, canSend = true,
 }: {
   eventId: string;
   eventName: string;
   groups: Group[];
   assemblies: Assembly[];
   twilioConfigured: boolean;
+  canSend?: boolean; // false: history only (viewers, support teams with "View history")
 }) {
   const [history, setHistory] = useState<Comm[]>([]);
   const [channel, setChannel] = useState<Channel>("email");
@@ -174,8 +175,8 @@ export function CommunicationsCenter({
   const chip = (active: boolean) => `chip border ${active ? "bg-wine-500 text-paper border-wine-500" : "border-paper-line text-ink-soft"}`;
 
   return (
-    <div className="p-4 sm:p-8 grid lg:grid-cols-[1fr_360px] gap-6 sm:gap-8 mx-auto max-w-6xl">
-      <div>
+    <div className={canSend ? "p-4 sm:p-8 grid lg:grid-cols-[1fr_360px] gap-6 sm:gap-8 mx-auto max-w-6xl" : "p-4 sm:p-8 mx-auto max-w-2xl"}>
+      {canSend && <div>
         <h2 className="font-serif text-xl text-ink">Send a message</h2>
         <p className="mt-1 text-sm text-ink-soft">
           {channel === "email"
@@ -306,10 +307,11 @@ export function CommunicationsCenter({
             )}
           </div>
         )}
-      </div>
+      </div>}
 
       <div>
         <h2 className="font-serif text-lg text-ink">History</h2>
+        {!canSend && <p className="mt-1 text-sm text-ink-soft">Everything sent to guests for this event. You can view this history but not send messages.</p>}
         <div className="mt-4 space-y-2.5">
           {history.length === 0 ? (
             <p className="text-sm text-ink-faint">Nothing sent yet.</p>

@@ -4,7 +4,7 @@ import { getEventById } from "@/lib/models/events";
 import { csvEscape } from "@/lib/utils";
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "edit"]);
   if (!access.ok) return new Response(access.message, { status: access.status });
 
   const event = await getEventById(params.id);

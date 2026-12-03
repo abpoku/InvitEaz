@@ -7,7 +7,9 @@ export type LocationType = "physical" | "virtual" | "hybrid";
 export type Visibility = "invite_only" | "public" | "hybrid";
 export type GroupRsvpMode = "group" | "individual" | "primary_contact";
 export type PlusOnePolicy = "none" | "one" | "multiple";
-export type Role = "owner" | "admin" | "viewer" | "lead_planner" | "co_planner";
+// "support" = a member of a support team (Overview → Support teams): access per feature from the team's
+// permissions (lib/team-access.ts), never a rank on the owner/admin/viewer ladder.
+export type Role = "owner" | "admin" | "viewer" | "lead_planner" | "co_planner" | "support";
 export type InviteeNameFormat = "first_last" | "full";
 
 /** lead_planner and co_planner are both scoped to one assembly (see event_members.assembly_id) —
@@ -208,9 +210,20 @@ export async function listEventsForUser(userId: string): Promise<(EventRow & { m
   );
 }
 
-export async function getMembership(eventId: string, userId: string): Promise<{ role: Role; assembly_id: string | null; seating_access: number } | undefined> {
-  return queryOne<{ role: Role; assembly_id: string | null; seating_access: number }>(
-    "SELECT role, assembly_id, seating_access FROM event_members WHERE event_id = ? AND user_id = ? AND status = 'active'",
+export interface Membership {
+  role: Role;
+  assembly_id: string | null;
+  seating_access: number;
+  team_id: string | null;
+  team_name: string | null;
+  team_permissions: string | null; // support role only; read via permissionsFor()
+}
+
+export async function getMembership(eventId: string, userId: string): Promise<Membership | undefined> {
+  return queryOne<Membership>(
+    `SELECT em.role, em.assembly_id, em.seating_access, em.team_id, t.name as team_name, t.permissions as team_permissions
+     FROM event_members em LEFT JOIN support_teams t ON t.id = em.team_id
+     WHERE em.event_id = ? AND em.user_id = ? AND em.status = 'active'`,
     [eventId, userId]
   );
 }
@@ -223,13 +236,13 @@ export async function listMembers(eventId: string) {
      FROM event_members em
      LEFT JOIN users u ON u.id = em.user_id
      LEFT JOIN assemblies a ON a.id = em.assembly_id
-     WHERE em.event_id = ?
+     WHERE em.event_id = ? AND em.role != 'support' -- support team members are listed per team (models/support-teams.ts)
      ORDER BY CASE em.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'lead_planner' THEN 2 ELSE 3 END, em.created_at ASC`,
     [eventId]
   );
 }
 
-export async function addCoPlanner(eventId: string, email: string, role: Exclude<Role, "owner">, assemblyId?: string | null) {
+export async function addCoPlanner(eventId: string, email: string, role: Exclude<Role, "owner" | "support">, assemblyId?: string | null) {
   const user = await queryOne<{ id: string }>("SELECT id FROM users WHERE email = ?", [email.toLowerCase()]);
   const id = newId("mem");
   await exec(

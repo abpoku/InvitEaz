@@ -7,7 +7,7 @@ import { getTicketingSummary, listCollected, listDonations } from "@/lib/models/
 /** Everything the Reports tab shows — loaded in one place so the page and its Excel/CSV export
  * (export/report route) always contain the same numbers. `assemblyId` is the caller's clone scope
  * (null = whole event); a clone-scoped planner gets their clone only, and no per-clone section. */
-export async function getReportData(eventId: string, assemblyId: string | null) {
+export async function getReportData(eventId: string, assemblyId: string | null, { includeTickets = true }: { includeTickets?: boolean } = {}) {
   const event = (await getEventById(eventId))!;
   const [stats, questions, invitees, clone, clones] = await Promise.all([
     assemblyId ? getAssemblyStats(eventId, assemblyId) : getEventStats(eventId),
@@ -27,7 +27,8 @@ export async function getReportData(eventId: string, assemblyId: string | null) 
   );
 
   // Ticket payments, scoped exactly like the Tickets tab.
-  const ticketing = event.ticketing_enabled
+  // (Left out for a support team without Tickets access — money stays with the teams allowed to see it.)
+  const ticketing = event.ticketing_enabled && includeTickets
     ? await Promise.all([getTicketingSummary(eventId, assemblyId), listCollected(eventId, assemblyId), listDonations(eventId, assemblyId)])
     : null;
   const tickets = ticketing && ticketing[0].fieldLabel ? { summary: ticketing[0], collected: ticketing[1], donations: ticketing[2] } : null;

@@ -4,13 +4,13 @@ import { createGroup, listGroups, findGroupByName } from "@/lib/models/invitees"
 import { getAssembly } from "@/lib/models/assemblies";
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "view"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   return NextResponse.json({ groups: await listGroups(params.id, access.assemblyId) });
 }
 
 export async function POST(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "edit"]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.role === "viewer") return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
   const body = await req.json();

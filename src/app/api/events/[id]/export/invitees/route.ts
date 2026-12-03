@@ -6,7 +6,7 @@ import { appUrl } from "@/lib/email";
 import { csvEscape } from "@/lib/utils";
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["guests", "view"]);
   if (!access.ok) return new Response(access.message, { status: access.status });
 
   const event = await getEventById(params.id);

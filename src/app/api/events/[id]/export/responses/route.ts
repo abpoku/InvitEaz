@@ -8,7 +8,7 @@ function csvEscape(v: any): string {
 }
 
 export async function GET(_req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, [["guests", "view"], ["reports", "view"]]);
   if (!access.ok) return new Response(access.message, { status: access.status });
 
   const questions = await listQuestions(params.id);

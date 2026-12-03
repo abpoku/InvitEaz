@@ -111,6 +111,7 @@ export async function sendCoPlannerInviteEmail(
   const url = isNewUser ? appUrl("/register") : appUrl("/login");
   const roleLabel = role === "lead_planner" ? `lead planner${assemblyName ? ` for ${assemblyName}` : ""}`
     : role === "co_planner" ? `co-planner${assemblyName ? ` for ${assemblyName}` : ""}`
+    : role === "support" ? `member of the ${assemblyName || "support"} team` // assemblyName carries the team name here
     : role;
   const html = wrap(
     event,

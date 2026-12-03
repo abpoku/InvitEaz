@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import { requireAssemblyScope } from "@/lib/session";
+import { hasLevel } from "@/lib/team-access";
 import { getReportData, type ReportData } from "@/lib/report-data";
 import { ticketBreakdown } from "@/lib/report-tickets";
 import { paymentMethodLabel } from "@/lib/payment-methods";
@@ -10,7 +11,7 @@ import { csvEscape, slugify } from "@/lib/utils";
  * same clone scoping as the page itself (getReportData). `?date=YYYY-MM-DD` is the planner's local
  * "today" for the file name and the Generated line — the server's own clock is UTC. */
 export async function GET(req: Request, { params }: { params: { id: string } }) {
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, ["reports", "view"]);
   if (!access.ok) return new Response(access.message, { status: access.status });
 
   const url = new URL(req.url);
@@ -19,7 +20,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
   const dateParam = url.searchParams.get("date") || "";
   const generated = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : new Date().toISOString().slice(0, 10);
 
-  const data = await getReportData(params.id, access.assemblyId);
+  const data = await getReportData(params.id, access.assemblyId, { includeTickets: hasLevel(access.perms, "tickets", "view") });
   const fileName = `${slugify(data.event.name) || "event"}-report-${generated}.${format}`;
   const disposition = `attachment; filename="${fileName}"`;
 

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatCurrency, formatNumber } from "@/lib/utils";
 import { KebabMenu } from "@/components/KebabMenu";
+import { ShareTicketLinkModal } from "@/components/tickets/ShareTicketLinkModal";
 import { ReceivePaymentModal, type PaymentTarget } from "@/components/tickets/ReceivePaymentModal";
 import { EditPaymentsModal } from "@/components/tickets/EditPaymentsModal";
 import { ChangeTicketTypeModal } from "@/components/tickets/ChangeTicketTypeModal";
@@ -22,7 +23,8 @@ type Dialog =
   | { kind: "receive"; target?: PaymentTarget } // no target = the top-of-page button: pick who first
   | { kind: "edit"; target: PaymentTarget }
   | { kind: "tier"; target: PaymentTarget }
-  | { kind: "refund"; target: PaymentTarget };
+  | { kind: "refund"; target: PaymentTarget }
+  | { kind: "share"; target: PaymentTarget };
 
 type RsvpFilter = "all" | "attending" | "maybe" | "declined" | "no_response";
 type PayFilter = "all" | "due" | "paid" | "credit" | "none";
@@ -68,17 +70,19 @@ function MoneyStrip({ owedCents, paidCents, balanceCents, paidNote }: { owedCent
 }
 
 export function TicketsManager({
-  eventId, summary, canMutate, clone = null, exportContext = [],
+  eventId, summary, canMutate, canShare = false, clone = null, exportContext = [],
 }: {
   eventId: string;
   summary: TicketingSummary;
-  canMutate: boolean;
+  canMutate: boolean;           // record payments/refunds, change ticket types
+  canShare?: boolean;           // copy/text guests their ticket link (canMutate implies it)
   clone?: string | null;        // the Tickets tab's clone filter, so All transactions lists the same clone
   exportContext?: string[];
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>("individual");
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const showActions = canMutate || canShare;
   const [showTransactions, setShowTransactions] = useState(false);
   const [q, setQ] = useState("");
   const [rsvp, setRsvp] = useState<RsvpFilter>("all");
@@ -182,10 +186,13 @@ export function TicketsManager({
       <KebabMenu
         label={`Ticket actions for ${target.label}`}
         items={[
-          { label: "Edit", onSelect: () => setDialog({ kind: "edit", target }) },
-          { label: "Receive payment", onSelect: () => setDialog({ kind: "receive", target }) },
-          { label: "Record refund", onSelect: () => setDialog({ kind: "refund", target }) },
-          { label: `Change ${summary.fieldLabel?.toLowerCase() || "ticket type"}`, onSelect: () => setDialog({ kind: "tier", target }) },
+          ...(canMutate ? [
+            { label: "Edit", onSelect: () => setDialog({ kind: "edit", target }) },
+            { label: "Receive payment", onSelect: () => setDialog({ kind: "receive", target }) },
+            { label: "Record refund", onSelect: () => setDialog({ kind: "refund", target }) },
+            { label: `Change ${summary.fieldLabel?.toLowerCase() || "ticket type"}`, onSelect: () => setDialog({ kind: "tier", target }) },
+          ] : []),
+          ...(canShare ? [{ label: target.type === "group" ? "Share household link" : "Share ticket link", onSelect: () => setDialog({ kind: "share", target }) }] : []),
         ]}
       />
     );
@@ -294,7 +301,7 @@ export function TicketsManager({
                         paidNote={inv.groupShareCents !== 0 ? `incl. ${formatCurrency(inv.groupShareCents)} from group` : undefined}
                       />
                     </div>
-                    {canMutate && rowActions({ type: "invitee", id: inv.inviteeId, label: inv.name })}
+                    {showActions && rowActions({ type: "invitee", id: inv.inviteeId, label: inv.name })}
                   </li>
                 ))}
               </ul>
@@ -308,7 +315,7 @@ export function TicketsManager({
                   <SortTh label="Owed" column="owed" sort={sort} onSort={onSort} firstDir="desc" />
                   <SortTh label="Paid" column="paid" sort={sort} onSort={onSort} firstDir="desc" />
                   <SortTh label="Balance" column="balance" sort={sort} onSort={onSort} firstDir="desc" />
-                  {canMutate && <th className="px-3 py-3"><span className="sr-only">Actions</span></th>}
+                  {showActions && <th className="px-3 py-3"><span className="sr-only">Actions</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -330,7 +337,7 @@ export function TicketsManager({
                     <td className={`px-5 py-3 whitespace-nowrap ${BALANCE}`}>
                       {inv.balanceCents < 0 ? `${formatCurrency(-inv.balanceCents)} credit` : formatCurrency(inv.balanceCents)}
                     </td>
-                    {canMutate && (
+                    {showActions && (
                       <td className="px-3 py-1.5 text-right whitespace-nowrap w-12">
                         {rowActions({ type: "invitee", id: inv.inviteeId, label: inv.name })}
                       </td>
@@ -375,7 +382,7 @@ export function TicketsManager({
                     </p>
                     <MoneyStrip owedCents={g.owedCents} paidCents={g.paidCents} balanceCents={g.balanceCents} />
                   </div>
-                  {canMutate && rowActions({ type: "group", id: g.groupId, label: g.name })}
+                  {showActions && rowActions({ type: "group", id: g.groupId, label: g.name })}
                 </li>
               ))}
             </ul>
@@ -390,7 +397,7 @@ export function TicketsManager({
                 <SortTh label="Owed" column="owed" sort={sort} onSort={onSort} firstDir="desc" />
                 <SortTh label="Paid" column="paid" sort={sort} onSort={onSort} firstDir="desc" />
                 <SortTh label="Balance" column="balance" sort={sort} onSort={onSort} firstDir="desc" />
-                {canMutate && <th className="px-3 py-3"><span className="sr-only">Actions</span></th>}
+                {showActions && <th className="px-3 py-3"><span className="sr-only">Actions</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -406,7 +413,7 @@ export function TicketsManager({
                   <td className={`px-5 py-3 whitespace-nowrap ${BALANCE}`}>
                     {g.balanceCents < 0 ? `${formatCurrency(-g.balanceCents)} credit` : formatCurrency(g.balanceCents)}
                   </td>
-                  {canMutate && (
+                  {showActions && (
                     <td className="px-3 py-1.5 text-right whitespace-nowrap w-12">
                       {rowActions({ type: "group", id: g.groupId, label: g.name })}
                     </td>
@@ -451,6 +458,9 @@ export function TicketsManager({
           onClose={() => setDialog(null)}
           onSaved={() => router.refresh()}
         />
+      )}
+      {dialog?.kind === "share" && (
+        <ShareTicketLinkModal eventId={eventId} eventName={exportContext[0] || "the event"} target={dialog.target} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "tier" && (
         <ChangeTicketTypeModal

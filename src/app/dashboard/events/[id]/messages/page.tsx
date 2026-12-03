@@ -1,14 +1,16 @@
 import { CommunicationsCenter } from "@/components/messages/CommunicationsCenter";
 import { listGroups } from "@/lib/models/invitees";
-import { getMembership, isCloneScopedRole, getEventById } from "@/lib/models/events";
+import { getEventById } from "@/lib/models/events";
 import { twilioConfigured } from "@/lib/sms";
 import { listAssemblies } from "@/lib/models/assemblies";
-import { requireUser } from "@/lib/session";
+import { getEventAccess } from "@/lib/session";
+import { hasLevel } from "@/lib/team-access";
+import { NoAccess } from "@/components/NoAccess";
 
 export default async function MessagesPage({ params }: { params: { id: string } }) {
-  const user = await requireUser();
-  const membership = await getMembership(params.id, user.id);
-  const assemblyId = membership && isCloneScopedRole(membership.role) ? membership.assembly_id : null;
+  const me = await getEventAccess(params.id);
+  if (!me || !hasLevel(me.perms, "messages", "view")) return <NoAccess title="Messages" what="messages" />;
+  const assemblyId = me.assemblyId;
 
   const [groups, assemblies, event] = await Promise.all([
     listGroups(params.id, assemblyId),
@@ -23,6 +25,7 @@ export default async function MessagesPage({ params }: { params: { id: string } 
       groups={groups}
       assemblies={assemblies}
       twilioConfigured={twilioConfigured()}
+      canSend={hasLevel(me.perms, "messages", "send")}
     />
   );
 }

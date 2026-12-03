@@ -10,7 +10,7 @@ export default async function SettingsPage({ params }: { params: { id: string } 
   const event = (await getEventById(params.id))!;
   const user = await requireUser();
   const membership = await getMembership(params.id, user.id);
-  if (!membership || isCloneScopedRole(membership.role)) notFound();
+  if (!membership || isCloneScopedRole(membership.role) || membership.role === "support") notFound();
   const members = (await listMembers(params.id)) as any[];
   const isOwner = event.owner_id === user.id;
 

@@ -10,7 +10,7 @@ const schema = z.object({ name: z.string().min(1) });
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   // Read access is open to any full-scope member (owner/admin/viewer) so the invitees UI can
   // offer an assembly filter; a lead planner never needs the full list, so they're excluded.
-  const access = await requireAssemblyScope(params.id);
+  const access = await requireAssemblyScope(params.id, [["guests", "view"], ["tickets", "view"], ["messages", "view"], ["reports", "view"], ["checkin", "view"], ["seating", "view"]]);
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
   if (access.assemblyId) return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
   const assemblies = await listAssemblies(params.id);

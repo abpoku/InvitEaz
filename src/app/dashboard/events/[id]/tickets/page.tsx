@@ -1,14 +1,17 @@
-import { getEventById, getMembership, isCloneScopedRole } from "@/lib/models/events";
+import { getEventById, isCloneScopedRole } from "@/lib/models/events";
 import { listAssemblies } from "@/lib/models/assemblies";
 import { getTicketingSummary } from "@/lib/models/ticketing";
-import { requireUser } from "@/lib/session";
+import { getEventAccess } from "@/lib/session";
+import { hasLevel } from "@/lib/team-access";
+import { NoAccess } from "@/components/NoAccess";
 import { CloneFilter } from "@/components/responses/CloneFilter";
 import { TicketsManager } from "@/components/tickets/TicketsManager";
 import { TicketsSummaryCard } from "@/components/tickets/TicketsSummaryCard";
 
 export default async function TicketsPage({ params, searchParams }: { params: { id: string }; searchParams: { clone?: string } }) {
-  const user = await requireUser();
-  const membership = await getMembership(params.id, user.id);
+  const me = await getEventAccess(params.id);
+  if (!me || !hasLevel(me.perms, "tickets", "view")) return <NoAccess title="Tickets" what="tickets" />;
+  const membership = me.membership;
   const isCloneScoped = !!membership && isCloneScopedRole(membership.role);
 
   const clones = isCloneScoped ? [] : await listAssemblies(params.id);
@@ -39,7 +42,8 @@ export default async function TicketsPage({ params, searchParams }: { params: { 
           Ticketing isn&apos;t set up for this event yet — enable it from Overview.
         </p>
       ) : (
-        <TicketsManager eventId={params.id} summary={summary!} canMutate={!membership || membership.role !== "viewer"}
+        <TicketsManager eventId={params.id} summary={summary!} canMutate={hasLevel(me.perms, "tickets", "payments")}
+          canShare={hasLevel(me.perms, "tickets", "share")}
           clone={selectedClone}
           exportContext={[event.name, ...(assemblyId ? [clones.find((c) => c.id === assemblyId)?.name || ""] : [])].filter(Boolean)} />
       )}
