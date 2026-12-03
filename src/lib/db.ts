@@ -2,6 +2,7 @@ import { Pool } from "pg";
 import { attachDatabasePool } from "@vercel/functions";
 import fs from "fs";
 import path from "path";
+import { createHash } from "crypto";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -89,12 +90,34 @@ function ensureSchema(): Promise<void> {
     global.__inviteazSchemaReady = (async () => {
       const schemaPath = path.join(process.cwd(), "src", "lib", "schema.sql");
       const schema = fs.readFileSync(schemaPath, "utf-8");
+      const hash = createHash("sha256").update(schema).digest("hex").slice(0, 32);
+
+      // Fast path (every cold start once this deploy's schema has been applied): one tiny read.
+      // Re-running the whole script is NOT harmless even when it changes nothing — every
+      // `ALTER TABLE … ADD COLUMN IF NOT EXISTS` takes an ACCESS EXCLUSIVE lock on its table first,
+      // so a fresh instance had to wait for every in-flight read of events/invitees/… and blocked
+      // all of them meanwhile. One open transaction reading invitees was enough to make cold
+      // requests fail ("lock timeout" / "Query read timeout"), which hit production on 2026-12-03.
+      if (await schemaApplied(getPool(), hash)) return;
+
       const client = await getPool().connect();
       let failure: Error | undefined;
       try {
         await client.query("SELECT pg_advisory_lock($1)", [SCHEMA_MIGRATION_LOCK_KEY]);
         try {
-          await client.query(schema);
+          // Another instance may have applied it while we waited for the lock.
+          if (!(await schemaApplied(client, hash))) {
+            console.info(`[db] applying schema ${hash}`);
+            // The full script gets a longer budget than an ordinary query; each lock wait inside it
+            // is still capped by lock_timeout, so a stuck lock fails fast rather than hanging.
+            await client.query("SET statement_timeout = 60000");
+            try {
+              await client.query({ text: schema, query_timeout: 60_000 } as any);
+              await client.query("INSERT INTO schema_versions (hash) VALUES ($1) ON CONFLICT DO NOTHING", [hash]);
+            } finally {
+              await client.query("RESET statement_timeout");
+            }
+          }
         } finally {
           await client.query("SELECT pg_advisory_unlock($1)", [SCHEMA_MIGRATION_LOCK_KEY]);
         }
@@ -115,6 +138,19 @@ function ensureSchema(): Promise<void> {
     global.__inviteazSchemaReady.catch(() => { global.__inviteazSchemaReady = undefined; });
   }
   return global.__inviteazSchemaReady;
+}
+
+/** Has this exact schema.sql (by hash) already been applied? Hashes are kept as a set, not one
+ * "current version", so during a deploy the old and new instances each find their own and neither
+ * re-applies. False when the table doesn't exist yet (a database from before this check). */
+async function schemaApplied(db: { query: Pool["query"] }, hash: string): Promise<boolean> {
+  try {
+    const r = await db.query("SELECT 1 FROM schema_versions WHERE hash = $1", [hash]);
+    return (r.rowCount ?? 0) > 0;
+  } catch (err) {
+    if ((err as { code?: string })?.code === "42P01") return false; // undefined_table
+    throw err;
+  }
 }
 
 // Errors that mean "this connection was dead or died under us", not "the query was wrong". When

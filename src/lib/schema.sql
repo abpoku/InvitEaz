@@ -508,3 +508,11 @@ CREATE TABLE IF NOT EXISTS pickup_collections (
 CREATE INDEX IF NOT EXISTS idx_pickup_collections_event ON pickup_collections(event_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pickup_collections_invitee ON pickup_collections(item_id, invitee_id) WHERE invitee_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pickup_collections_group ON pickup_collections(item_id, group_id) WHERE group_id IS NOT NULL;
+
+-- Which versions of this file (by hash) have been applied — see ensureSchema in db.ts. A fresh
+-- instance checks this one row instead of re-running every statement above, which used to take an
+-- exclusive lock on each altered table on every cold start.
+CREATE TABLE IF NOT EXISTS schema_versions (
+  hash TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+);

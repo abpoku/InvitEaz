@@ -619,6 +619,19 @@ caches the promise per process. Two distinct production incidents have come from
    on the failed 500's empty body, threw, and never reached `setLoading(false)`, so the tab sat
    on "Loading invitees…" forever — see the `res.json()` gotcha below.
 
+6. **Re-running the schema on every cold start blocked behind ordinary traffic** (2026-12-03): the
+   page loads failed with `Query read timeout` inside the schema check itself (logged as "[db]
+   retrying schema check…"), also on the retry. Cause: every fresh instance re-ran all of
+   `schema.sql`, and `ALTER TABLE … ADD COLUMN IF NOT EXISTS` takes an ACCESS EXCLUSIVE lock on its
+   table *before* finding the column already exists — so each cold start had to wait for every
+   in-flight read of `events`/`invitees`/… (and blocked them meanwhile). Reproduced locally: one open
+   transaction that had read `invitees` made the next cold request 500 after 11s. Busier pages (the
+   Check-in tab polls every 15s) made it frequent. Fixed: `ensureSchema` hashes `schema.sql` and
+   checks `schema_versions` first; a cold start for an already-applied schema is one tiny `SELECT` and
+   no DDL. The script runs only when its text changes (once, under the advisory lock, with a 60s
+   budget; each lock wait still capped by `lock_timeout`), then records the hash. Hashes are kept as a
+   set so old and new instances overlapping during a deploy don't re-apply each other's version.
+
 **Attempted and reverted**: setting `idle_session_timeout` via the raw `options: "-c
 idle_session_timeout=..."` startup-parameter escape hatch (this `pg` version has no first-class
 typed option for it) to have Postgres reap orphaned-idle connections server-side. Worked and
@@ -634,8 +647,9 @@ uses successfully rather than a startup parameter.
 Consequences for editing `schema.sql`:
 
 - New tables use `CREATE TABLE IF NOT EXISTS`; new columns on existing tables use
-  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Every statement must be idempotent — this file
-  reruns in full on every deploy, from every instance.
+  `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`. Every statement must be idempotent — the file runs in
+  full whenever its text changes (any edit, even a comment, changes the hash in `schema_versions`),
+  against databases that already have every earlier version applied.
 - Before committing a schema change, verify it applies cleanly against a database that
   already has the *previous* schema applied (not just a fresh one), that re-running it a
   second time is a no-op, **and** that running it from several concurrent connections at
