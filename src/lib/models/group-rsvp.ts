@@ -130,7 +130,7 @@ export async function loadGroupInvitation(token: string, { markOpened = true }: 
   const [seating, program, checkin] = await Promise.all([
     guestSeatingFor(event, members.map((m) => m.id)),
     guestProgramFor(event),
-    coming.length ? guestCheckinFor(`/g/${token}`, coming) : null,
+    coming.length ? guestCheckinFor(event.id, `/g/${token}`, coming, members.map((m) => m.id)) : null,
   ]);
   return {
     event: { ...event, effective_status: computeEffectiveStatus(event) },

@@ -120,6 +120,29 @@ toward the plan's co-planner limit; one person can hold only one role per event.
   invitee's `/r/` or household's `/g/` link, shown with Copy / Text / QR (`ShareTicketLinkModal`).
   Messages has a history-only mode (`canSend`) for viewers and `messages: view` teams.
 
+### Pickups at check-in
+
+Overview → **Pickups at check-in** (`components/pickups/PickupsManager.tsx`, after the Ticketing card;
+owner/admin edit, viewers read; `/api/events/[id]/pickups[/[itemId]]`): things guests collect when they
+arrive. `pickup_items.rule` (JSON, always via `normalizePickupRule`) holds `per` (guest | household),
+a base `qty` (or `qtyField`, a number field's value), ordered `conditions` (`{field, value, qty}`,
+**first match wins**), `onlyAttending`, `requirePaid`, `showToGuests`.
+- **Quantities come only from `lib/pickups.ts`** (`guestEntitlement` / `householdEntitlement`), via
+  `computeEntries()` in `models/pickups.ts`, so the card's "To prepare", the door and the guest page
+  agree. Condition fields reuse the event's own fields (`pickupFieldOptions`): the ticket type (just the
+  ticket-linked dropdown), `is_adult` (Adult/Child), `__clone`, custom dropdowns, and checkboxes
+  (`__ticked`/`__not_ticked`, see `isTicked`). Per-guest amounts are multiplied by an attending party
+  size; per-household items count once per group (an ungrouped guest is their own party, keyed by their
+  id), using the first condition any eligible member matches. Declined guests never get anything.
+- `requirePaid` holds an item while the party's ticket balance (household's if grouped) is above zero.
+- Handouts are `pickup_collections` (one row per item per invitee, or per group for household items;
+  partial unique indexes), recorded with the quantity owed at that moment. `setCollected` re-derives
+  everything server-side and skips anything not owed, held, or outside a clone planner's scope.
+  Endpoints: `POST .../checkin/pickups` and `/api/checkin/[token]/pickups` (check-in edit).
+- Check-in: `loadCheckin` returns `pickups.byGuest` / `byParty`; tapping Check in on someone with items
+  opens the sheet, whose "Hand out" list (ticked by default) is recorded with the check-in. Guests see
+  their items under the check-in code (`guestCheckinFor` → `guestPickupsFor`, `showToGuests` only).
+
 ### Core data model
 
 - **Event** → optionally split into **Clones** (internally: Assemblies — e.g. multiple

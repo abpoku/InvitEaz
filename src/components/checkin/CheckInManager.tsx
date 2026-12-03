@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, QrCode, Search, Undo2 } from "lucide-react";
+import { Check, Gift, QrCode, Search, Undo2 } from "lucide-react";
 import { cn, formatCurrency } from "@/lib/utils";
 import { checkinStats, defaultSelection, partiesOf, partyBalance, partyMatches, type Party } from "@/lib/checkin";
 import { QrScanner } from "@/components/checkin/QrScanner";
@@ -12,7 +12,36 @@ interface Guest {
   status: "attending" | "declined" | "maybe" | null; partySize: number;
   checkedInAt: string | null; checkedInBy: string | null; table: string | null; balanceCents: number | null;
 }
-interface Data { eventName: string; guests: Guest[]; shows: { tables: boolean; balances: boolean }; canCheckIn: boolean }
+interface Entry {
+  itemId: string; name: string; per: "guest" | "household";
+  target: { inviteeId: string } | { groupId: string };
+  qty: number; held: boolean; reason: string | null;
+  collected: { quantity: number; at: string; by: string | null } | null;
+}
+interface Data {
+  eventName: string; guests: Guest[]; shows: { tables: boolean; balances: boolean }; canCheckIn: boolean;
+  pickups: { byGuest: Record<string, Entry[]>; byParty: Record<string, Entry[]> } | null;
+}
+
+/** Pickup entries for a party: each member's own (only `members` if given) plus the household's. */
+function entriesFor(party: Party<Guest>, data: Data, members?: string[]): Entry[] {
+  if (!data.pickups) return [];
+  const ids = members ?? party.members.map((m) => m.id);
+  return [...ids.flatMap((id) => data.pickups!.byGuest[id] || []), ...(ids.length ? data.pickups.byParty[party.key] || [] : [])];
+}
+
+/** Entries grouped by item, for "4 × Drink ticket (Lily 2, Maria 2)". */
+function byItem(entries: Entry[]) {
+  const map = new Map<string, { itemId: string; name: string; entries: Entry[] }>();
+  for (const e of entries) {
+    const g = map.get(e.itemId) || { itemId: e.itemId, name: e.name, entries: [] };
+    g.entries.push(e);
+    map.set(e.itemId, g);
+  }
+  return Array.from(map.values());
+}
+const sum = (es: Entry[]) => es.reduce((n, e) => n + e.qty, 0);
+const ref = (e: Entry) => ({ itemId: e.itemId, ...e.target });
 
 type Filter = "all" | "waiting" | "arrived";
 
@@ -28,7 +57,7 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [scanning, setScanning] = useState(false);
-  const [sheet, setSheet] = useState<{ party: string; focus: string | null; selected: string[] } | null>(null);
+  const [sheet, setSheet] = useState<{ party: string; focus: string | null; selected: string[]; skip: string[] } | null>(null);
   const [notice, setNotice] = useState<{ text: string; undo?: string[]; tone?: "error" } | null>(null);
   const [busy, setBusy] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -105,7 +134,7 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
       if (!p) { flash({ text: "This guest isn't on your list.", tone: "error" }); return; }
       const focus = d.groupId ? d.inviteeId : null;
       setNotice(null); // a toast would sit over the sheet's buttons
-      setSheet({ party: p.key, focus, selected: defaultSelection(p, focus) });
+      setSheet({ party: p.key, focus, selected: defaultSelection(p, focus), skip: [] });
     } catch {
       flash({ text: "We couldn't reach the server. Check your connection and try again.", tone: "error" });
     }
@@ -113,7 +142,36 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
 
   function open(partyKey: string, focus: string | null) {
     const p = parties.find((x) => x.key === partyKey);
-    if (p) { setNotice(null); setSheet({ party: p.key, focus, selected: defaultSelection(p, focus) }); }
+    if (p) { setNotice(null); setSheet({ party: p.key, focus, selected: defaultSelection(p, focus), skip: [] }); }
+  }
+
+  /** Record pickup items as handed out (or undo). Quiet on success; the list reloads. */
+  async function handOut(entries: Entry[], on: boolean): Promise<boolean> {
+    if (!entries.length) return true;
+    try {
+      const res = await fetch(`${api}/pickups`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(by ? { "X-Checkin-By": encodeURIComponent(by) } : {}) },
+        body: JSON.stringify({ entries: entries.map(ref), collected: on }),
+      });
+      let d: any = {};
+      try { d = await res.json(); } catch {}
+      if (!res.ok) { flash({ text: d.error || "Handing out didn't save. Please try again.", tone: "error" }); return false; }
+      return true;
+    } catch {
+      flash({ text: "We couldn't reach the server. Check your connection and try again.", tone: "error" });
+      return false;
+    }
+  }
+
+  /** The sheet's main button: check in whoever's ticked, then record the ticked items. */
+  async function confirmSheet(party: Party<Guest>, selected: string[], toHand: Entry[]) {
+    if (selected.length) await setIn(selected, true);
+    if (toHand.length && (await handOut(toHand, true))) {
+      if (!selected.length) flash({ text: `Handed out ${byItem(toHand).map((g) => `${sum(g.entries)} × ${g.name}`).join(", ")}` });
+      await load();
+    }
+    setSheet(null);
   }
 
   const sheetParty = sheet ? parties.find((p) => p.key === sheet.party) : undefined;
@@ -164,7 +222,9 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
         {shown.length === 0 && <li className="py-10 text-center text-sm text-ink-faint">{q ? "No guest matches that search." : "Nobody here yet."}</li>}
         {shown.map((p) => (
           <PartyCard key={p.key} party={p} data={data} busy={busy}
-            onOpen={(focus) => open(p.key, focus)} onCheckIn={(ids) => setIn(ids, true)} />
+            onOpen={(focus) => open(p.key, focus)}
+            // With items to hand out, a tap opens the sheet so the door sees what to give.
+            onCheckIn={(ids) => (entriesFor(p, data, ids).some((e) => !e.collected && e.qty > 0) ? open(p.key, ids[0]) : setIn(ids, true))} />
         ))}
       </ul>
 
@@ -173,9 +233,11 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
       {sheet && sheetParty && (
         <Modal title={sheetParty.name || sheetParty.members[0].name} onClose={() => setSheet(null)}>
           <PartySheet
-            party={sheetParty} data={data} selected={sheet.selected} busy={busy}
+            party={sheetParty} data={data} selected={sheet.selected} skip={sheet.skip} busy={busy}
             onToggle={(id) => setSheet((s) => s && ({ ...s, selected: s.selected.includes(id) ? s.selected.filter((x) => x !== id) : [...s.selected, id] }))}
-            onCheckIn={async () => { await setIn(sheet.selected, true); setSheet(null); }}
+            onToggleItem={(itemId) => setSheet((s) => s && ({ ...s, skip: s.skip.includes(itemId) ? s.skip.filter((x) => x !== itemId) : [...s.skip, itemId] }))}
+            onConfirm={(toHand) => confirmSheet(sheetParty, sheet.selected, toHand)}
+            onUndoItem={async (es) => { if (await handOut(es, false)) await load(); }}
             onUndo={async (id) => { await setIn([id], false); }}
             onScanNext={() => { setSheet(null); setScanning(true); }}
           />
@@ -253,6 +315,7 @@ function PartyCard({ party, data, busy, onOpen, onCheckIn }: {
           </span>
         </div>
       )}
+      <PickupSummary entries={entriesFor(party, data)} />
       <ul className="divide-y divide-paper-line">
         {party.members.map((g) => (
           <li key={g.id} className={cn("flex items-center justify-between gap-3 px-4 py-3", g.checkedInAt && "bg-moss-50/40")}>
@@ -279,11 +342,17 @@ function PartyCard({ party, data, busy, onOpen, onCheckIn }: {
   );
 }
 
-function PartySheet({ party, data, selected, busy, onToggle, onCheckIn, onUndo, onScanNext }: {
-  party: Party<Guest>; data: Data; selected: string[]; busy: boolean;
-  onToggle: (id: string) => void; onCheckIn: () => void; onUndo: (id: string) => void; onScanNext: () => void;
+function PartySheet({ party, data, selected, skip, busy, onToggle, onToggleItem, onConfirm, onUndo, onUndoItem, onScanNext }: {
+  party: Party<Guest>; data: Data; selected: string[]; skip: string[]; busy: boolean;
+  onToggle: (id: string) => void; onToggleItem: (itemId: string) => void; onConfirm: (toHand: Entry[]) => void;
+  onUndo: (id: string) => void; onUndoItem: (entries: Entry[]) => void; onScanNext: () => void;
 }) {
   const balance = data.shows.balances ? partyBalance(party) : null;
+  // Items for whoever is here: ticked to check in now, or already arrived.
+  const here = party.members.filter((m) => m.checkedInAt || selected.includes(m.id)).map((m) => m.id);
+  const items = byItem(entriesFor(party, data, here).filter((e) => e.qty > 0 || e.collected));
+  const toHand = items.filter((g) => !skip.includes(g.itemId)).flatMap((g) => g.entries.filter((e) => !e.collected && !e.held && e.qty > 0));
+  const nameOf = (e: Entry) => ("inviteeId" in e.target ? party.members.find((m) => m.id === (e.target as { inviteeId: string }).inviteeId)?.name.split(" ")[0] : null) || "household";
   return (
     <div className="space-y-4">
       {balance !== null && balance > 0 && (
@@ -316,14 +385,76 @@ function PartySheet({ party, data, selected, busy, onToggle, onCheckIn, onUndo, 
           </li>
         ))}
       </ul>
+      {items.length > 0 && (
+        <div>
+          <p className="flex items-center gap-1.5 text-sm font-medium text-ink"><Gift className="h-4 w-4 text-wine-600" aria-hidden="true" />Hand out</p>
+          <ul className="mt-2 space-y-2">
+            {items.map((g) => {
+              const open = g.entries.filter((e) => !e.collected && e.qty > 0);
+              const ready = open.filter((e) => !e.held);
+              const held = open.filter((e) => e.held);
+              const done = g.entries.filter((e) => e.collected);
+              const split = ready.length > 1 ? ready.map((e) => `${nameOf(e)} ${e.qty}`).join(", ") : null;
+              return (
+                <li key={g.itemId} className="rounded border border-paper-line px-3 py-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <label className={cn("flex min-w-0 items-start gap-3", ready.length && data.canCheckIn ? "cursor-pointer" : "")}>
+                      {data.canCheckIn && ready.length > 0 && (
+                        <input type="checkbox" className="mt-0.5 h-5 w-5" checked={!skip.includes(g.itemId)} onChange={() => onToggleItem(g.itemId)} />
+                      )}
+                      <span className="min-w-0">
+                        {/* The count is what can be handed out now; held and already-given amounts show beside it. */}
+                        <span className="block text-base text-ink">
+                          {ready.length ? <><span className="font-medium tabular-nums">{sum(ready)}</span> × </> : null}{g.name}
+                        </span>
+                        {split && <span className="block text-xs text-ink-faint">{split}</span>}
+                        {held.length > 0 && <span className="block text-xs text-wine-700">{sum(held)} held until the balance is paid</span>}
+                      </span>
+                    </label>
+                    {done.length > 0 && (
+                      <span className="flex shrink-0 items-center gap-2 text-xs text-moss-600">
+                        <Check className="h-4 w-4" aria-hidden="true" />{done.reduce((n, e) => n + (e.collected?.quantity || 0), 0)} given
+                        {data.canCheckIn && <button disabled={busy} onClick={() => onUndoItem(done)} className="text-ink-faint hover:text-ink-soft hover:underline">Undo</button>}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         {data.canCheckIn && (
-          <button disabled={busy || selected.length === 0} onClick={onCheckIn} className="btn-primary flex-1">
-            {selected.length === 0 ? "Choose who arrived" : `Check in ${selected.length}`}
+          <button disabled={busy || (selected.length === 0 && toHand.length === 0)} onClick={() => onConfirm(toHand)} className="btn-primary flex-1">
+            {selected.length > 0
+              ? `Check in ${selected.length}${toHand.length ? " & hand out" : ""}`
+              : toHand.length ? "Hand out items" : "Choose who arrived"}
           </button>
         )}
         <button onClick={onScanNext} className="btn-secondary gap-2"><QrCode className="h-4 w-4" aria-hidden="true" />Scan next</button>
       </div>
     </div>
+  );
+}
+
+/** The card's one-line view of a party's pickups: what's still to give, what's held, or all given. */
+function PickupSummary({ entries }: { entries: Entry[] }) {
+  const live = entries.filter((e) => e.qty > 0 || e.collected);
+  if (!live.length) return null;
+  const groups = byItem(live);
+  const pending = groups.map((g) => ({ name: g.name, n: sum(g.entries.filter((e) => !e.collected && !e.held)), held: sum(g.entries.filter((e) => !e.collected && e.held)) }));
+  const allGiven = pending.every((p) => p.n === 0 && p.held === 0);
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-paper-line px-4 py-1.5 text-xs">
+      <Gift className="h-3.5 w-3.5 text-wine-600" aria-hidden="true" />
+      {allGiven
+        ? <span className="text-moss-600">Items handed out</span>
+        : pending.filter((p) => p.n || p.held).map((p) => (
+            <span key={p.name} className={p.n ? "text-ink-soft" : "text-wine-700"}>
+              {p.n ? `${p.n} × ${p.name}` : ""}{p.held ? `${p.n ? " · " : ""}${p.held} ${p.name} held (unpaid)` : ""}
+            </span>
+          ))}
+    </p>
   );
 }

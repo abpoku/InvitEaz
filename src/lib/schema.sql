@@ -475,3 +475,36 @@ ALTER TABLE event_members ADD COLUMN IF NOT EXISTS team_id TEXT REFERENCES suppo
 -- Guest check-in (Check-in tab, or a team's check-in link): when the guest arrived and who let them in.
 ALTER TABLE invitees ADD COLUMN IF NOT EXISTS checked_in_at TEXT;
 ALTER TABLE invitees ADD COLUMN IF NOT EXISTS checked_in_by TEXT;
+
+-- Pickups (Overview → Pickups card): things guests collect at check-in — drink or meal tickets, a
+-- wristband, a program booklet. `rule` is JSON read through normalizePickupRule (lib/pickups.ts):
+-- how many each guest (or household) gets, with "if field = value → N" overrides drawn from the
+-- event's own invitee fields (ticket type, adult/child, clone, any dropdown/checkbox/number field).
+CREATE TABLE IF NOT EXISTS pickup_items (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT,
+  rule TEXT NOT NULL DEFAULT '{}',
+  order_index INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+);
+CREATE INDEX IF NOT EXISTS idx_pickup_items_event ON pickup_items(event_id);
+
+-- What was actually handed out at the door: one row per item per guest (per-guest items) or per
+-- household (per-household items), with the quantity given at that moment.
+CREATE TABLE IF NOT EXISTS pickup_collections (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL REFERENCES pickup_items(id) ON DELETE CASCADE,
+  invitee_id TEXT REFERENCES invitees(id) ON DELETE CASCADE,
+  group_id TEXT REFERENCES groups(id) ON DELETE CASCADE,
+  quantity INTEGER NOT NULL CHECK (quantity >= 0),
+  collected_at TEXT NOT NULL,
+  collected_by TEXT,
+  CHECK (num_nonnulls(invitee_id, group_id) = 1)
+);
+CREATE INDEX IF NOT EXISTS idx_pickup_collections_event ON pickup_collections(event_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pickup_collections_invitee ON pickup_collections(item_id, invitee_id) WHERE invitee_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pickup_collections_group ON pickup_collections(item_id, group_id) WHERE group_id IS NOT NULL;

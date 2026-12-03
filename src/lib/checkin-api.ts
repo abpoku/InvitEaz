@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadCheckin, setCheckedIn, resolveScan, ScanError } from "@/lib/models/checkin";
 import { logAudit } from "@/lib/models/events";
+import { setCollected } from "@/lib/models/pickups";
 import { hasLevel, type Permissions } from "@/lib/team-access";
 
 /** The check-in endpoints' bodies, shared by the signed-in Check-in tab (/api/events/[id]/checkin)
@@ -34,4 +35,16 @@ export async function checkinScan(a: CheckinActor, req: Request) {
     if (e instanceof ScanError) return NextResponse.json({ error: e.message }, { status: 404 });
     throw e;
   }
+}
+
+/** Mark pickup items handed out (or undo). Body: { entries: [{itemId, inviteeId? | groupId?}], collected }. */
+export async function checkinPickups(a: CheckinActor, req: Request) {
+  if (!hasLevel(a.perms, "checkin", "edit")) return NextResponse.json({ error: "You can see arrivals but not hand out items." }, { status: 403 });
+  let body: any = {};
+  try { body = await req.json(); } catch {}
+  if (!Array.isArray(body.entries) || typeof body.collected !== "boolean") return NextResponse.json({ error: "Choose what to hand out." }, { status: 400 });
+  const entries = body.entries.filter((e: any) => e && typeof e.itemId === "string" && (typeof e.inviteeId === "string" || typeof e.groupId === "string"));
+  const changed = await setCollected(a.eventId, entries, body.collected, a.actor, a.assemblyId);
+  if (changed) await logAudit(a.eventId, a.actor, body.collected ? "pickup.handed_out" : "pickup.undo", `${changed} item${changed === 1 ? "" : "s"}`);
+  return NextResponse.json({ ok: true, changed });
 }

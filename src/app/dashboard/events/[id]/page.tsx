@@ -13,6 +13,8 @@ import { LeadPlannerCoPlanners } from "@/components/assemblies/LeadPlannerCoPlan
 import { FormBuilder } from "@/components/rsvp-form/FormBuilder";
 import { TicketingManager } from "@/components/ticketing/TicketingManager";
 import { SupportTeamsManager } from "@/components/teams/SupportTeamsManager";
+import { PickupsManager } from "@/components/pickups/PickupsManager";
+import { pickupsPayload } from "@/lib/pickups-api";
 import { listTeams } from "@/lib/models/support-teams";
 import { describePermissions, permissionsFor } from "@/lib/team-access";
 
@@ -33,6 +35,7 @@ export default async function EventOverviewPage({ params }: { params: { id: stri
   const [assemblies, members] = !planner ? [[], []] : await Promise.all([listAssemblies(params.id), listMembers(params.id)]);
   const ticketingConfig = !planner ? null : await getTicketingConfig(params.id);
   const teams = planner && isOwner ? await listTeams(params.id) : [];
+  const pickups = planner ? await pickupsPayload(params.id) : null;
   const dropdownFields = !planner
     ? []
     : (await listInviteeFields(params.id)).filter((f) => f.kind === "custom" && f.field_type === "dropdown" && f.active && f.id !== ticketingConfig?.field?.id);
@@ -129,6 +132,15 @@ export default async function EventOverviewPage({ params }: { params: { id: stri
             canManage={membership?.role === "owner" || membership?.role === "admin"}
             initialConfig={ticketingConfig as any}
             dropdownFields={dropdownFields.map((f) => ({ id: f.id, label: f.label }))}
+          />
+        )}
+
+        {planner && pickups && (
+          <PickupsManager
+            eventId={params.id}
+            canEdit={membership?.role === "owner" || membership?.role === "admin"}
+            ticketing={!!event.ticketing_enabled}
+            initial={pickups}
           />
         )}
 

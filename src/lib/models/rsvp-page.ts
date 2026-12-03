@@ -29,7 +29,9 @@ export async function loadRsvpPage(token: string, { markOpened = true }: { markO
     guestHouseholdFor(invitation.invitee?.group_id),
     guestTicketsFor(event.id, invitation.invitee),
     // The check-in code is their own link as a QR code — shown once they've said they're coming.
-    invitation.invitee && latest?.rsvp_status === "attending" ? guestCheckinFor(`/r/${token}`, [invitation.invitee.id]) : null,
+    invitation.invitee && latest?.rsvp_status === "attending"
+      ? guestCheckinFor(event.id, `/r/${token}`, [invitation.invitee.id], members.length ? members.map((m: { id: string }) => m.id) : [invitation.invitee.id])
+      : null,
   ]);
 
   const locked = event.status === "cancelled"

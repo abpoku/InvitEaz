@@ -14,7 +14,7 @@ export type GuestTickets = {
   donation: { label: string; cents: number } | null;
 };
 export type GuestRsvpStatus = "attending" | "declined" | "maybe" | null;
-export type GuestCheckin = { path: string; checkedIn: boolean };
+export type GuestCheckin = { path: string; checkedIn: boolean; pickups?: { name: string; qty: number; collected: boolean }[] };
 
 /** The guest page's arrangeable part: each block in the planner's order (Settings → Guest page),
  * skipping hidden ones and ones with nothing to show (null). Collapsible blocks get a header the
@@ -208,6 +208,19 @@ export function CheckinCard({ checkin, household }: { checkin: GuestCheckin; hou
           <p className="text-sm text-ink-soft">
             Show this at the door to check in{household ? " everyone in your household who's coming" : ""}. Turning up your screen brightness helps it scan.
           </p>
+        </div>
+      )}
+      {!!checkin.pickups?.length && (
+        <div className="mt-4 border-t border-paper-line pt-3">
+          <p className="text-sm text-ink">{checkin.checkedIn ? "Your items" : "At check-in you'll pick up"}</p>
+          <ul className="mt-1.5 space-y-1 text-sm">
+            {checkin.pickups.map((p) => (
+              <li key={p.name} className="flex items-center justify-between gap-3">
+                <span className="text-ink-soft"><span className="font-medium text-ink tabular-nums">{p.qty}</span> × {p.name}</span>
+                {p.collected && <span className="text-xs text-moss-600">Collected</span>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

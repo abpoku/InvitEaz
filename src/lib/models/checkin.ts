@@ -4,6 +4,7 @@ import { getInvitationByToken, getGroupByRsvpToken } from "@/lib/models/invitees
 import { getEventById } from "@/lib/models/events";
 import { getTicketingSummary } from "@/lib/models/ticketing";
 import { hasLevel, type Permissions } from "@/lib/team-access";
+import { listPickupItems, loadPickupGuests, listCollections, computeEntries, type PickupEntry } from "@/lib/models/pickups";
 
 /** Guest check-in: invitees.checked_in_at / checked_in_by, written from the Check-in tab or a support
  * team's no-login check-in link. Who can see tables and balances follows the viewer's own Seating /
@@ -30,6 +31,9 @@ export interface CheckinData {
   guests: CheckinGuest[];
   shows: { tables: boolean; balances: boolean };
   canCheckIn: boolean;
+  /** Items to hand out (Overview → Pickups): per-guest entries by invitee id, per-household entries
+   * by party key (group id, or the invitee id when ungrouped). Null when the event has none. */
+  pickups: { byGuest: Record<string, PickupEntry[]>; byParty: Record<string, PickupEntry[]> } | null;
 }
 
 export async function loadCheckin(eventId: string, assemblyId: string | null, perms: Permissions): Promise<CheckinData> {
@@ -66,8 +70,17 @@ export async function loadCheckin(eventId: string, assemblyId: string | null, pe
     }
   }
 
+  const items = await listPickupItems(eventId, { activeOnly: true });
+  let pickups: CheckinData["pickups"] = null;
+  if (items.length) {
+    const [pg, collections] = await Promise.all([loadPickupGuests(eventId, assemblyId), listCollections(eventId)]);
+    const { byGuest, byParty } = computeEntries(items, pg, collections);
+    pickups = { byGuest: Object.fromEntries(byGuest), byParty: Object.fromEntries(byParty) };
+  }
+
   return {
     eventName: event.name,
+    pickups,
     shows: { tables, balances },
     canCheckIn: hasLevel(perms, "checkin", "edit"),
     guests: rows.map((r) => ({
@@ -139,13 +152,17 @@ export async function resolveScan(eventId: string, code: string, assemblyId: str
   throw new ScanError("We couldn't find this invitation. Search for the guest by name instead.");
 }
 
-/** What a guest page shows in its Check-in block: the code to scan, and whether they're already in. */
-export async function guestCheckinFor(path: string, inviteeIds: string[]): Promise<{ path: string; checkedIn: boolean } | null> {
+/** What a guest page shows in its Check-in block: the code to scan, whether they're already in, and
+ * what they'll pick up at the door (Pickups items shown to guests — see guestPickupsFor). */
+export async function guestCheckinFor(eventId: string, path: string, inviteeIds: string[], householdIds: string[]):
+  Promise<{ path: string; checkedIn: boolean; pickups: { name: string; qty: number; collected: boolean }[] } | null> {
   if (inviteeIds.length === 0) return null;
+  const { guestPickupsFor } = await import("@/lib/models/pickups");
+  const pickups = await guestPickupsFor(eventId, householdIds.length ? householdIds : inviteeIds, inviteeIds);
   const marks = inviteeIds.map(() => "?").join(", ");
   const row = await queryOne<{ n: number; arrived: number }>(
     `SELECT COUNT(*)::int as n, COUNT(checked_in_at)::int as arrived FROM invitees WHERE id IN (${marks}) AND active = 1`,
     inviteeIds
   );
-  return { path, checkedIn: !!row && row.n > 0 && row.arrived >= row.n };
+  return { path, checkedIn: !!row && row.n > 0 && row.arrived >= row.n, pickups };
 }
