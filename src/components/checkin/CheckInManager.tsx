@@ -92,11 +92,16 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
 
   const parties = useMemo(() => (data ? partiesOf(data.guests) : []), [data]);
   const stats = useMemo(() => checkinStats(data?.guests || []), [data]);
-  const shown = useMemo(() => parties.filter((p) => partyMatches(p, q) && (
+  // Guests who declined (and haven't turned up) stay off the list until someone searches for them,
+  // so the door sees who's expected; a decliner who arrives anyway is one search away.
+  const declinedOnly = (p: Party<Guest>) => p.members.every((m) => m.status === "declined" && !m.checkedInAt);
+  const searching = q.trim().length > 0;
+  const hiddenDeclined = useMemo(() => (searching ? 0 : parties.filter(declinedOnly).length), [parties, searching]);
+  const shown = useMemo(() => parties.filter((p) => partyMatches(p, q) && (searching || !declinedOnly(p)) && (
     filter === "all" ? true
       : filter === "arrived" ? p.members.some((m) => m.checkedInAt)
       : p.members.some((m) => !m.checkedInAt && m.status !== "declined")
-  )), [parties, q, filter]);
+  )), [parties, q, filter, searching]);
 
   async function setIn(ids: string[], on: boolean) {
     if (!ids.length || busy) return;
@@ -227,6 +232,12 @@ export function CheckInManager({ api, by }: { api: string; by?: string }) {
             onCheckIn={(ids) => (entriesFor(p, data, ids).some((e) => !e.collected && e.qty > 0) ? open(p.key, ids[0]) : setIn(ids, true))} />
         ))}
       </ul>
+
+      {hiddenDeclined > 0 && filter !== "arrived" && (
+        <p className="mt-3 text-center text-xs text-ink-faint">
+          {hiddenDeclined} {hiddenDeclined === 1 ? "guest who declined is" : "guests who declined are"} hidden. Search by name if one turns up anyway.
+        </p>
+      )}
 
       {scanning && <QrScanner onCode={scanned} onClose={() => setScanning(false)} />}
 

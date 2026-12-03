@@ -108,7 +108,9 @@ toward the plan's co-planner limit; one person can hold only one role per event.
 - **Check-in**: `invitees.checked_in_at`/`checked_in_by`; `models/checkin.ts` (list, set, resolve a
   scanned code), pure helpers in `lib/checkin.ts`, UI `components/checkin/` (`CheckInManager`, camera
   `QrScanner`: BarcodeDetector where available, `jsqr` otherwise). The Check-in tab is open to every
-  planner role (clone planners for their clone; viewers read-only). Tables and balances show only
+  planner role (clone planners for their clone; viewers read-only). Parties where everyone declined
+  (and nobody has arrived) are hidden from the list until someone searches for them by name; scanning
+  their QR code still opens them. Tables and balances show only
   with the viewer's own Seating / Tickets view access.
 - **The QR code is the guest's own link** (`/r/<token>`, or `/g/<token>` for a household): the
   `checkin` guest-page block (`CheckinCard`, shown once they're attending) renders it, and the scanner
