@@ -3,6 +3,7 @@ import { requireSeatingAccess } from "@/lib/session";
 import { listAssemblies } from "@/lib/models/assemblies";
 import { getEventById, logAudit, updateEvent } from "@/lib/models/events";
 import { listItems, listSeatingGuests, listPendingRequests, supersedeStaleRequests, tableUsage } from "@/lib/models/seating";
+import { listHighlights, listMarks } from "@/lib/models/highlights";
 
 /** Everything the Seating tab shows. Everyone with seating access — clone planners included — sees
  * the whole floor and every seated guest (with their clone), so they can see who sits where; what a
@@ -14,18 +15,28 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   if (!access.ok) return NextResponse.json({ error: access.message }, { status: access.status });
 
   await supersedeStaleRequests(params.id);
-  const [items, usage, guests, requests, clones, event] = await Promise.all([
+  const [items, usage, guests, requests, clones, event, highlights, marks] = await Promise.all([
     listItems(params.id),
     tableUsage(params.id),
     listSeatingGuests(params.id, null),
     listPendingRequests(params.id, access.assemblyId),
     listAssemblies(params.id),
     getEventById(params.id),
+    listHighlights(params.id),
+    listMarks(params.id),
   ]);
+  const shown = access.assemblyId ? guests.filter((g) => g.table_id || g.assembly_id === access.assemblyId) : guests;
+  const byId = new Map(shown.map((g) => [g.id, g]));
   return NextResponse.json({
     items,
     usage,
-    guests: access.assemblyId ? guests.filter((g) => g.table_id || g.assembly_id === access.assemblyId) : guests,
+    guests: shown,
+    highlights,
+    // Highlights on the guests this viewer sees. A clone planner sees which highlights other clones'
+    // seated guests carry (it matters where they sit) but not the notes, which can be medical.
+    marks: marks.filter((m) => byId.has(m.invitee_id)).map((m) => (
+      access.assemblyId && byId.get(m.invitee_id)!.assembly_id !== access.assemblyId ? { ...m, note: null } : m
+    )),
     requests,
     clones: clones.map((c, index) => ({ id: c.id, name: c.name, index })),
     guestsCanSee: !!event?.seating_visible,

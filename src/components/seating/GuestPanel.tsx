@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { cn, fullName } from "@/lib/utils";
 import { seatsFor, type SeatingGuest } from "@/lib/seating";
 import { GUEST_DRAG } from "./types";
+import { Swatch, type GuestMarks } from "./Highlights";
 
 export type StatusFilter = "attending" | "attending_maybe" | "all";
 
@@ -18,11 +19,13 @@ interface Props {
   pendingIds: Set<string>;
   tableLabel: (id: string) => string;
   onUnseat: (ids: string[]) => void;
+  marksOf: (id: string) => ReturnType<GuestMarks["get"]> & {};
+  onHighlight?: (ids: string[]) => void;   // open the highlight dialog for these guests
 }
 
 /** Who still needs a seat. Attending guests only by default; households (groups) are listed and
  * dragged as one unit so they stay together. Dropping seated guests back here unseats them. */
-export function GuestPanel({ guests, clones, canSeat, selected, onSelect, pendingIds, tableLabel, onUnseat }: Props) {
+export function GuestPanel({ guests, clones, canSeat, selected, onSelect, pendingIds, tableLabel, onUnseat, marksOf, onHighlight }: Props) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("attending");
   const [showSeated, setShowSeated] = useState(false);
@@ -112,7 +115,10 @@ export function GuestPanel({ guests, clones, canSeat, selected, onSelect, pendin
         {canSeat && selected.size > 0 && (
           <div className="flex items-center justify-between rounded bg-moss-50 px-2.5 py-1.5 text-xs text-moss-600">
             <span>{selected.size} selected — click a table to seat them</span>
-            <button className="font-medium hover:underline" onClick={() => onSelect(new Set())}>Clear</button>
+            <span className="flex shrink-0 gap-3">
+              {onHighlight && <button className="font-medium hover:underline" onClick={() => onHighlight([...selected])}>Highlight…</button>}
+              <button className="font-medium hover:underline" onClick={() => onSelect(new Set())}>Clear</button>
+            </span>
           </div>
         )}
       </div>
@@ -137,21 +143,23 @@ export function GuestPanel({ guests, clones, canSeat, selected, onSelect, pendin
                 <span className="font-medium text-ink truncate">{u.name}</span>
                 <span className="ml-auto text-ink-faint shrink-0">household · {u.members.reduce((n, m) => n + seatsFor(m), 0)}</span>
               </div>
-              {u.members.map((g) => <GuestRow key={g.id} g={g} {...{ canSeat, selected, toggle, dragStart, pendingIds, tableLabel }} />)}
+              {u.members.map((g) => <GuestRow key={g.id} g={g} {...{ canSeat, selected, toggle, dragStart, pendingIds, tableLabel, marksOf, onHighlight }} />)}
             </div>
           );
         })}
-        {units.singles.map((g) => <GuestRow key={g.id} g={g} {...{ canSeat, selected, toggle, dragStart, pendingIds, tableLabel }} />)}
+        {units.singles.map((g) => <GuestRow key={g.id} g={g} {...{ canSeat, selected, toggle, dragStart, pendingIds, tableLabel, marksOf, onHighlight }} />)}
       </div>
       {canSeat && <p className="px-3 py-2 border-t border-paper-line text-[11px] text-ink-faint">Drag onto a table, or drop a seated guest here to unseat.</p>}
     </div>
   );
 }
 
-function GuestRow({ g, canSeat, selected, toggle, dragStart, pendingIds, tableLabel }: {
+function GuestRow({ g, canSeat, selected, toggle, dragStart, pendingIds, tableLabel, marksOf, onHighlight }: {
   g: SeatingGuest; canSeat: boolean; selected: Set<string>; toggle: (ids: string[], on: boolean) => void;
   dragStart: (e: React.DragEvent, ids: string[]) => void; pendingIds: Set<string>; tableLabel: (id: string) => string;
+  marksOf: Props["marksOf"]; onHighlight?: (ids: string[]) => void;
 }) {
+  const marks = marksOf(g.id);
   const seats = seatsFor(g);
   return (
     <label
@@ -163,6 +171,13 @@ function GuestRow({ g, canSeat, selected, toggle, dragStart, pendingIds, tableLa
       <span className="truncate text-ink">{fullName(g.first_name, g.last_name)}</span>
       {seats > 1 && <span className="chip bg-ink/5 text-ink-soft" title={`Party of ${seats}`}>+{seats - 1}</span>}
       {g.rsvp_status !== "attending" && <span className="chip bg-brass-50 text-brass-600">{STATUS_LABEL[g.rsvp_status || ""] || "No response"}</span>}
+      {marks.length > 0 && (
+        <button type="button" disabled={!onHighlight} onClick={(e) => { e.preventDefault(); onHighlight?.([g.id]); }}
+          className="flex shrink-0 gap-0.5" aria-label={`Highlights: ${marks.map((m) => m.highlight.name).join(", ")}`}
+          title={marks.map((m) => (m.note ? `${m.highlight.name}: ${m.note}` : m.highlight.name)).join("\n")}>
+          {marks.map((m) => <Swatch key={m.highlight.id} color={m.highlight.color} className="h-2.5 w-2.5" />)}
+        </button>
+      )}
       <span className="ml-auto shrink-0 text-xs text-ink-faint">
         {pendingIds.has(g.id) && <span title="Change awaiting approval" className="text-brass-600 mr-1">⏳</span>}
         {g.table_id ? tableLabel(g.table_id) : ""}

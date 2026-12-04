@@ -505,6 +505,18 @@ per invitee; `seating_requests` holds clone planners' pending changes.
 - **Find a seated guest** (search box above the floor, `matchesGuestSearch()`): name or household,
   every word, accent-insensitive. Matching tables get a brass ring and the rest fade; matching chairs
   pulse with the name shown; Enter / a result scrolls the floor to that table and opens it.
+- **Guest highlights** (for the venue: wheelchair, allergies, VIP…): `guest_highlights` (name, color,
+  order) + `guest_highlight_marks` (one row per guest per highlight, optional `note`); pure helpers in
+  `lib/highlights.ts` (`marksByGuest`, `activeHighlights`, `venueSheet`, `highlightCounts`), DB in
+  `models/highlights.ts`, UI in `components/seating/Highlights.tsx`. Owner/admin manage the list
+  (`canEditLayout`); anyone with `canSeat` tags guests (`POST .../seating/highlights/marks`, clone
+  planners only their own clone's — others skipped and counted; never needs approval). The seating GET
+  sends `highlights` + `marks`, with **notes nulled on other clones' guests for clone planners** (notes
+  can be medical). Never shown to guests. Panel above the floor: picking highlights narrows what counts
+  (none picked = all); **"Highlighted guests only"** mutes every other chair (no color, no name), names
+  the highlighted ones, fades tables with none and draws `FloorKey` on the floor, so Export → Floor plan
+  (PNG) is the uncluttered venue view. Export → Venue sheet (PDF/Excel/CSV) lists highlighted guests by
+  table with notes, using the same picks. Display state only, never saved.
 - **Inspector placement** (`FloatingInspector` + pure `choosePanelSpot`): it must never cover the
   selected item's on-screen footprint (chairs, door arcs and handles included); it picks a clear corner
   or a spot beside the item, can be dragged by its grip (dropped on the item → nearest clear spot),

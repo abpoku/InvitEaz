@@ -4,6 +4,7 @@ import { useState } from "react";
 import { cn, fullName } from "@/lib/utils";
 import { COLORED_SHAPES, DEFAULT_ITEM_COLOR, FIXTURE_SHAPES, ITEM_COLORS, LINE_SHAPES, TABLE_SHAPES, WARNING_TEXT, shapeFamily, guestWarning, seatsFor, type SeatingGuest, type SeatingItem } from "@/lib/seating";
 import { GUEST_DRAG, type SeatingRequest } from "./types";
+import { Swatch, type GuestMarks } from "./Highlights";
 
 interface Props {
   item: SeatingItem;
@@ -27,12 +28,14 @@ interface Props {
   onUnseat: (ids: string[]) => void;
   onMoveTo: (ids: string[], tableId: string) => void;
   onSwap: (here: string[], there: string[]) => Promise<boolean>;
+  marksOf: (id: string) => ReturnType<GuestMarks["get"]> & {};
+  onHighlight?: (ids: string[]) => void;   // open the highlight dialog for these guests
   onClose: () => void;
 }
 
 /** Details for the selected table/fixture: who's seated (with anything that needs a second look),
  * moves waiting on approval, and — for owner/admin — its name, size, shape, capacity and clone. */
-export function TableInspector({ item, canEditLayout, canSeat, canManage, guestClone, needsApproval, clones, isScoped, seated, otherTables, guestsAt, canSwap, usage, incoming, tableLabel, onPatch, onDuplicate, onDelete, onUnseat, onMoveTo, onSwap, onClose }: Props) {
+export function TableInspector({ item, canEditLayout, canSeat, canManage, guestClone, needsApproval, clones, isScoped, seated, otherTables, guestsAt, canSwap, usage, incoming, tableLabel, onPatch, onDuplicate, onDelete, onUnseat, onMoveTo, onSwap, marksOf, onHighlight, onClose }: Props) {
   const isTable = item.kind === "table";
   const line = LINE_SHAPES.has(item.shape);
   const isText = item.shape === "text";
@@ -120,6 +123,13 @@ export function TableInspector({ item, canEditLayout, canSeat, canManage, guestC
                   {seats > 1 && <span className="chip bg-ink/5 text-ink-soft">+{seats - 1}</span>}
                   {otherClone && <span className="truncate text-xs text-ink-faint">{guestClone(g) || "No clone"}</span>}
                   {w && !otherClone && <span title={WARNING_TEXT[w]} className="chip bg-clay-500/10 text-clay-600">{w === "other_clone" ? "Other clone" : w === "no_response" ? "No response" : w === "maybe" ? "Maybe" : "Declined"}</span>}
+                  {marksOf(g.id).length > 0 && (
+                    <button type="button" disabled={!onHighlight || !manage} onClick={() => onHighlight?.([g.id])} className="flex shrink-0 gap-0.5"
+                      aria-label={`Highlights: ${marksOf(g.id).map((m) => m.highlight.name).join(", ")}`}
+                      title={marksOf(g.id).map((m) => (m.note ? `${m.highlight.name}: ${m.note}` : m.highlight.name)).join("\n")}>
+                      {marksOf(g.id).map((m) => <Swatch key={m.highlight.id} color={m.highlight.color} className="h-2.5 w-2.5" />)}
+                    </button>
+                  )}
                   {manage && (
                     <button onClick={() => onUnseat([g.id])} className="ml-auto text-xs text-ink-faint hover:text-clay-600 shrink-0"
                       title={needsApproval ? "Ask the owner to unseat" : "Unseat"}>
@@ -136,6 +146,9 @@ export function TableInspector({ item, canEditLayout, canSeat, canManage, guestC
             <div className="mt-2 rounded border border-wine-100 bg-wine-50/60 p-2 space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-medium text-wine-700">{chosen.length} selected</span>
+                {onHighlight && (
+                  <button className="btn-secondary py-1 px-2 text-xs" disabled={busy} onClick={() => onHighlight(chosen.map((g) => g.id))}>Highlight…</button>
+                )}
                 <button className="btn-secondary py-1 px-2 text-xs" disabled={busy}
                   onClick={() => { onUnseat(chosen.map((g) => g.id)); done(); }}>
                   {needsApproval ? "Ask to unseat" : "Unseat"}

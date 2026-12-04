@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useRef, useState } from "react";
+import { Fragment, forwardRef, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
   clampGroupDelta, floorSize, itemBounds, itemLayer, itemsInRect, lineEnds, lineFromPointer, resizeBox, rotateToward, structureFromDrag,
@@ -10,10 +10,17 @@ import {
 import { GUEST_DRAG } from "./types";
 
 /** One chair around a table, in the order they're drawn. `label` is shown when names are on. */
-export interface Chair { color: string; label: string | null; match?: boolean; }   // match: found by the guest search
+export interface Chair {
+  color: string;
+  label: string | null;
+  match?: boolean;      // found by the guest search
+  rings?: string[];     // guest highlight colors, drawn as rings around the chair
+  muted?: boolean;      // "highlighted guests only": drawn as an empty chair, no name
+  forceLabel?: boolean; // always name this chair (highlighted guests in that view)
+}
 
 /** One seated guest, for the hover list. */
-export interface PeekGuest { id: string; name: string; color: string; extra: number; warning: boolean; }
+export interface PeekGuest { id: string; name: string; color: string; extra: number; warning: boolean; marks?: { name: string; color: string; note: string | null }[] }
 
 export interface TableLook {
   used: number;
@@ -24,6 +31,7 @@ export interface TableLook {
   color: string | null;   // clone color when set aside for a clone
   enabled: boolean;       // can the viewer seat guests here
   warnings: number;
+  highlighted?: { count: number; color: string } | null; // guests here carrying an active highlight
 }
 
 interface Props {
@@ -34,7 +42,9 @@ interface Props {
   seatMode: boolean;           // guests are selected: clicking a table seats them
   showNames: boolean;          // each guest's name next to their chair
   drawTool: string | null;     // a shape being drawn, or null
-  highlight?: Set<string> | null; // guest search: tables holding a match stand out, the rest fade
+  highlight?: Set<string> | null; // tables that stand out (guest search / highlights); the rest fade
+  highlightRing?: boolean;         // ring the standing-out tables (default on)
+  overlay?: React.ReactNode;       // drawn on the floor's top-left corner (and in the PNG export)
   look: (table: SeatingItem) => TableLook;
   onSelect: (ids: Set<string>) => void;
   onSeatSelected: (tableId: string) => void;
@@ -62,7 +72,7 @@ type Gesture =
  * draws that item instead. Everyone: guests are dropped onto tables with native drag-and-drop from the
  * guest panel, or seated by selecting them and clicking a table — the tap path phones and keyboards use. */
 export const FloorPlan = forwardRef<HTMLDivElement, Props>(function FloorPlan(
-  { items, zoom, selected, canEditLayout, seatMode, showNames, drawTool, highlight, look, onSelect, onSeatSelected, onDropGuests, onMove, onDraw, onReshape, onGesture }, exportRef
+  { items, zoom, selected, canEditLayout, seatMode, showNames, drawTool, highlight, highlightRing = true, overlay, look, onSelect, onSeatSelected, onDropGuests, onMove, onDraw, onReshape, onGesture }, exportRef
 ) {
   const gesture = useRef<Gesture | null>(null);
   const layer = useRef<HTMLDivElement | null>(null);
@@ -308,7 +318,7 @@ export const FloorPlan = forwardRef<HTMLDivElement, Props>(function FloorPlan(
                       "absolute inset-0 flex items-center justify-center text-center border-2 transition-shadow",
                       item.shape === "round" ? "rounded-full" : "rounded-md",
                       over ? "bg-[#F6E3DE] border-clay-500" : full ? "bg-brass-50" : "bg-white",
-                      isSelected ? "ring-2 ring-wine-500 ring-offset-2" : highlight?.has(item.id) && "ring-4 ring-brass-400 ring-offset-2",
+                      isSelected ? "ring-2 ring-wine-500 ring-offset-2" : highlightRing && highlight?.has(item.id) && "ring-4 ring-brass-400 ring-offset-2",
                       hover === item.id && "ring-2 ring-moss-400 ring-offset-2",
                       seatMode && l!.enabled && "hover:ring-2 hover:ring-moss-400",
                     )}
@@ -318,6 +328,10 @@ export const FloorPlan = forwardRef<HTMLDivElement, Props>(function FloorPlan(
                     <div style={{ transform: `rotate(${-box.rotation}deg)` }} className="px-1 leading-tight pointer-events-none">
                       <p className="font-medium text-ink text-xs">{item.label}</p>
                       <p className={cn("text-[11px] tabular-nums", over ? "text-clay-600 font-semibold" : "text-ink-faint")}>{l!.used}/{item.capacity ?? "∞"}</p>
+                      {l!.highlighted && (
+                        <p className="text-[10px] font-semibold leading-tight" style={{ color: l!.highlighted.color }}
+                          title={`${l!.highlighted.count} highlighted guest${l!.highlighted.count === 1 ? "" : "s"}`}>★ {l!.highlighted.count}</p>
+                      )}
                     </div>
                   </div>
                   {(l!.pending > 0 || l!.warnings > 0) && (
@@ -345,6 +359,7 @@ export const FloorPlan = forwardRef<HTMLDivElement, Props>(function FloorPlan(
           );
         })}
 
+        {overlay && <div className="absolute left-3 top-3 z-30 pointer-events-none">{overlay}</div>}
         {peekItem && <Peek item={peekItem} look={look(peekItem)} zoom={zoom} floorWidth={size.width} />}
         {preview && (
           <div className="absolute pointer-events-none opacity-60" style={{ left: preview.box.x, top: preview.box.y, width: preview.box.width, height: preview.box.height, transform: `rotate(${preview.box.rotation}deg)` }}>
@@ -535,12 +550,22 @@ function Peek({ item, look, zoom, floorWidth }: { item: SeatingItem; look: Table
         ) : (
           <ul className="mt-1 space-y-0.5 max-h-72 overflow-hidden">
             {look.guests.map((g) => (
-              <li key={g.id} className="flex items-center gap-1.5 text-xs text-ink">
+              <Fragment key={g.id}>
+              <li className="flex items-center gap-1.5 text-xs text-ink">
                 <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: g.color }} />
                 <span className="truncate">{g.name}</span>
                 {g.extra > 0 && <span className="text-ink-faint shrink-0">+{g.extra}</span>}
                 {g.warning && <span className="text-clay-600 font-semibold shrink-0" title="Needs a second look">!</span>}
+                {!!g.marks?.length && (
+                  <span className="ml-auto flex shrink-0 gap-0.5">
+                    {g.marks.map((m) => <span key={m.name} className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: m.color }} title={m.note ? `${m.name}: ${m.note}` : m.name} />)}
+                  </span>
+                )}
               </li>
+              {g.marks?.filter((m) => m.note).map((m) => (
+                <li key={`${g.id}-${m.name}`} className="pl-3.5 text-[11px] leading-snug text-ink-soft"><span style={{ color: m.color }}>●</span> {m.name}: {m.note}</li>
+              ))}
+              </Fragment>
             ))}
             {look.hiddenGuests > 0 && <li className="text-xs text-ink-faint">+{look.hiddenGuests} from other clones</li>}
           </ul>
@@ -586,7 +611,7 @@ export function Chairs({ item, chairs, showNames, zoom }: { item: SeatingItem; c
   return (
     <>
       {spots.map((s, i) => {
-        const chair = chairs[i];
+        const chair = chairs[i]?.muted ? undefined : chairs[i];
         // Flip text that would read upside down (pointing left once the table's rotation is added).
         const facing = (((s.a + item.rotation) % 360) + 360) % 360;
         const flip = facing > 90 && facing < 270;
@@ -594,13 +619,18 @@ export function Chairs({ item, chairs, showNames, zoom }: { item: SeatingItem; c
           <span key={i}>
             <span
               className={cn("absolute rounded-full border pointer-events-none", !chair && "bg-white border-ink/25")}
-              style={{ width: C, height: C, left: s.x - C / 2, top: s.y - C / 2, ...(chair ? { backgroundColor: chair.color, borderColor: "rgba(30,34,51,0.35)" } : {}) }}
+              style={{
+                width: C, height: C, left: s.x - C / 2, top: s.y - C / 2,
+                ...(chair ? { backgroundColor: chair.color, borderColor: "rgba(30,34,51,0.35)" } : {}),
+                // Highlights: a white gap, then one 2.5px ring per highlight.
+                ...(chair?.rings?.length ? { boxShadow: ["0 0 0 1.5px #fff", ...chair.rings.map((c, k) => `0 0 0 ${4 + k * 2.5}px ${c}`)].join(", ") } : {}),
+              }}
             />
             {chair?.match && (
               <span className="absolute rounded-full pointer-events-none ring-[3px] ring-brass-400 animate-pulse"
                 style={{ width: C + 8, height: C + 8, left: s.x - C / 2 - 4, top: s.y - C / 2 - 4 }} />
             )}
-            {(showNames || chair?.match) && chair?.label && (
+            {(showNames || chair?.match || chair?.forceLabel) && chair?.label && (
               <span className="absolute pointer-events-none origin-left" style={{ left: s.x, top: s.y, transform: `rotate(${s.a}deg)` }}>
                 <span
                   className={cn("absolute top-0 whitespace-nowrap max-w-[130px] truncate rounded-sm px-0.5 font-medium leading-none text-ink", chair.match ? "bg-brass-100 ring-1 ring-brass-400" : "bg-white/85")}

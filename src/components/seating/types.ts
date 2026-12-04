@@ -1,4 +1,5 @@
 import type { SeatingGuest, SeatingItem } from "@/lib/seating";
+import type { Highlight, HighlightMark } from "@/lib/highlights";
 
 export interface SeatingRequest {
   id: string;
@@ -19,6 +20,8 @@ export interface SeatingData {
   requests: SeatingRequest[];
   clones: { id: string; name: string; index: number }[];
   guestsCanSee: boolean;   // guests see their table on their invitation link
+  highlights: Highlight[];
+  marks: HighlightMark[];  // notes withheld (null) on other clones' guests for clone planners
   me: {
     role: string;
     email: string;

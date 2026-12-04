@@ -20,6 +20,8 @@ import { TableListView } from "./TableListView";
 import { DrawToolbar, HistoryButtons } from "./DrawToolbar";
 import { FloatingInspector } from "./FloatingInspector";
 import type { SeatingData } from "./types";
+import { activeHighlights, activeMarks, highlightCounts, marksByGuest, venueSheet } from "@/lib/highlights";
+import { FloorKey, HighlightGuestsModal, HighlightsPanel, ManageHighlightsModal } from "./Highlights";
 
 type Msg = { kind: "error" | "info"; text: string } | null;
 
@@ -112,6 +114,31 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
   const pendingIds = useMemo(() => new Set((d?.requests || []).map((r) => r.invitee_id)), [d]);
   const tableLabel = useCallback((id: string | null) => (id ? itemById.get(id)?.label || "a removed table" : "no table"), [itemById]);
 
+  // ---------- guest highlights ----------
+  // Picked highlights narrow what counts (none picked = all of them); "only" hides everyone else on
+  // the floor so the venue sees just the guests who need something. Display only, never saved.
+  const [hlPicked, setHlPicked] = useState<Set<string>>(new Set());
+  const [hlOnly, setHlOnly] = useState(false);
+  const [manageHl, setManageHl] = useState(false);
+  const [tagging, setTagging] = useState<SeatingGuest[] | null>(null);
+  const highlights = useMemo(() => d?.highlights || [], [d]);
+  const byGuest = useMemo(() => marksByGuest(highlights, d?.marks || []), [highlights, d]);
+  const activeHl = useMemo(() => activeHighlights(highlights, hlPicked), [highlights, hlPicked]);
+  const hlFiltering = highlights.length > 0 && (hlOnly || highlights.some((h) => hlPicked.has(h.id)));
+  const marksOf = useCallback((id: string) => byGuest.get(id) || [], [byGuest]);
+  const hlCounts = useMemo(() => highlightCounts(highlights, d?.marks || [], new Set((d?.guests || []).map((g) => g.id))), [highlights, d]);
+  const seatedHlCounts = useMemo(() => highlightCounts(highlights.filter((h) => activeHl.has(h.id)), d?.marks || [],
+    new Set((d?.guests || []).filter((g) => g.table_id && itemById.has(g.table_id)).map((g) => g.id))), [highlights, activeHl, d, itemById]);
+  const hlTables = useMemo(() => {
+    if (!hlFiltering) return null;
+    return new Set((d?.guests || []).filter((g) => g.table_id && activeMarks(byGuest.get(g.id), activeHl).length).map((g) => g.table_id!));
+  }, [hlFiltering, d, byGuest, activeHl]);
+  async function send(url: string, method: string, body?: unknown) {
+    const r = await call(url, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    if (r.ok) await load();
+    return r;
+  }
+
   // ---------- find a seated guest ----------
   const [find, setFind] = useState("");
   const [findOpen, setFindOpen] = useState(false);
@@ -146,24 +173,39 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
     const here = guestsAt.get(t.id) || [];
     const usage = d?.usage[t.id] || { seats: 0, guests: 0 };
     const chairs: Chair[] = [];
+    let marked = 0, markColor = "";
     for (const g of here) {
-      const color = seatColor(g), n = seatsFor(g), name = fullName(g.first_name, g.last_name);
+      const n = seatsFor(g), name = fullName(g.first_name, g.last_name);
       const match = !!found?.ids.has(g.id);
-      for (let k = 0; k < n; k++) chairs.push({ color, label: k === 0 ? name : `${name} +${k}`, match: match && k === 0 });
+      const marks = activeMarks(byGuest.get(g.id), activeHl);
+      if (marks.length) { marked += 1; markColor ||= marks[0].highlight.color; }
+      const colors = marks.map((m) => m.highlight.color);
+      for (let k = 0; k < n; k++) {
+        const label = k === 0 ? name : `${name} +${k}`;
+        if (hlOnly) chairs.push(marks.length ? { color: colors[0], rings: colors.slice(1), label, forceLabel: true, match: match && k === 0 } : { color: SEAT_COLOR, label: null, muted: true });
+        else chairs.push({ color: seatColor(g), label, match: match && k === 0, rings: colors });
+      }
     }
     // Other clones' guests (a clone planner sees only how many chairs they take).
-    while (chairs.length < usage.seats) chairs.push({ color: HIDDEN_SEAT_COLOR, label: null });
+    while (chairs.length < usage.seats) chairs.push({ color: HIDDEN_SEAT_COLOR, label: null, muted: hlOnly });
     return {
       used: usage.seats,
       chairs,
-      guests: here.map((g) => ({ id: g.id, name: fullName(g.first_name, g.last_name), color: seatColor(g), extra: seatsFor(g) - 1, warning: !!guestWarning(g, t) })),
-      hiddenGuests: Math.max(0, usage.guests - here.length),
+      guests: here
+        .map((g) => ({ g, marks: activeMarks(byGuest.get(g.id), activeHl) }))
+        .filter(({ marks }) => !hlOnly || marks.length > 0)
+        .map(({ g, marks }) => ({
+          id: g.id, name: fullName(g.first_name, g.last_name), color: hlOnly ? marks[0].highlight.color : seatColor(g), extra: seatsFor(g) - 1, warning: !hlOnly && !!guestWarning(g, t),
+          marks: marks.map((m) => ({ name: m.highlight.name, color: m.highlight.color, note: m.note })),
+        })),
+      hiddenGuests: hlOnly ? 0 : Math.max(0, usage.guests - here.length),
+      highlighted: marked ? { count: marked, color: markColor } : null,
       pending: pendingTo.get(t.id) || 0,
       color: t.assembly_id ? (clone ? cloneColor(clone.index) : "#83879A") : null,
       enabled: !!me?.canSeat && tableOpenTo(t, me.assemblyId),
       warnings: here.filter((g) => guestWarning(g, t)).length,
     };
-  }, [d, me, cloneById, pendingTo, guestsAt, seatColor, found]);
+  }, [d, me, cloneById, pendingTo, guestsAt, seatColor, found, byGuest, activeHl, hlOnly]);
 
   const summary = useMemo(() => {
     const guests = myGuests;
@@ -617,6 +659,25 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
     };
   };
 
+  const venue = (): ExportDoc => {
+    const shown = highlights.filter((h) => activeHl.has(h.id));
+    const sections = venueSheet(d?.guests || [], byGuest, activeHl, [...tables].sort(byLabel));
+    const cols = [{ label: "Guest" }, { label: "Party", align: "right" as const }, { label: "Highlights" }, { label: "Notes" }];
+    const row = (r: (typeof sections)[number]["rows"][number]) => [
+      fullName(r.guest.first_name, r.guest.last_name), seatsFor(r.guest),
+      r.marks.map((m) => m.highlight.name).join(", "),
+      r.marks.filter((m) => m.note).map((m) => `${m.highlight.name}: ${m.note}`).join("; "),
+    ];
+    return {
+      title: "Guests with special needs — for the venue",
+      context: [...context, `Showing: ${shown.map((h) => h.name).join(", ") || "none"}`],
+      fileBase: `${eventName}-venue-sheet`,
+      tables: sections.length
+        ? sections.map((sec) => ({ name: sec.tableId ? sec.label : "No table yet", columns: cols, rows: sec.rows.map(row) }))
+        : [{ name: "Guests", columns: cols, rows: [] }],
+    };
+  };
+
   // ---------- render ----------
   if (loadError) return <div className="p-4 sm:p-8"><p className="rounded border border-clay-500/30 bg-clay-500/5 text-clay-600 text-sm px-3 py-2.5">{loadError}</p></div>;
   if (!d || !me) return <div className="p-4 sm:p-8 text-sm text-ink-faint">Loading seating…</div>;
@@ -649,6 +710,8 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
       onUnseat={(ids) => seat(ids, null)}
       onMoveTo={(ids, tid) => seat(ids, tid)}
       onSwap={swap}
+      marksOf={marksOf}
+      onHighlight={me.canSeat && highlights.length + (me.canEditLayout ? 1 : 0) > 0 ? (ids) => setTagging((d.guests || []).filter((g) => ids.includes(g.id))) : undefined}
       onClose={() => setSelectedIds(new Set())}
     />
   );
@@ -678,7 +741,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
             ))}
           </div>
           {me.canEditLayout && <AddMenu onAdd={addOne} onSeveral={() => setGenerate(Math.max(1, Math.ceil((summary.attendingSeats - summary.capacity) / summary.typicalSize)))} />}
-          <SeatingExportMenu eventName={eventName} floorRef={floorRef} byName={byName} byTable={byTable} />
+          <SeatingExportMenu eventName={eventName} floorRef={floorRef} byName={byName} byTable={byTable} venue={highlights.length ? venue : undefined} />
         </div>
       </div>
 
@@ -715,11 +778,17 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
               pendingIds={pendingIds}
               tableLabel={tableLabel}
               onUnseat={(ids) => seat(ids, null)}
+              marksOf={marksOf}
+              onHighlight={me.canSeat && highlights.length + (me.canEditLayout ? 1 : 0) > 0 ? (ids) => setTagging(myGuests.filter((g) => ids.includes(g.id))) : undefined}
             />
           </div>
         </div>
 
         <div className="min-w-0 space-y-3">
+          {(highlights.length > 0 || me.canEditLayout) && items.length > 0 && (
+            <HighlightsPanel highlights={highlights} counts={hlCounts} picked={hlPicked} onPick={setHlPicked}
+              only={hlOnly} onOnly={setHlOnly} canManage={me.canEditLayout} onManage={() => setManageHl(true)} />
+          )}
           {tables.length === 0 && items.length === 0 ? (
             <div className="card p-8 text-center">
               <p className="font-serif text-lg text-ink">No floor plan yet</p>
@@ -842,7 +911,9 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
                     seatMode={seatMode}
                     showNames={showNames}
                     drawTool={drawTool}
-                    highlight={found?.hits.length ? found.tables : null}
+                    highlight={found?.hits.length ? found.tables : hlTables}
+                    highlightRing={!!found?.hits.length || !hlOnly}
+                    overlay={hlFiltering ? <FloorKey highlights={highlights.filter((h) => activeHl.has(h.id))} counts={seatedHlCounts} /> : null}
                     look={look}
                     onSelect={setSelectedIds}
                     onSeatSelected={(tid) => seat([...selectedGuests], tid)}
@@ -887,6 +958,12 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
 
       {selected && view === "list" && (
         <Modal title={selected.label} onClose={() => setSelectedIds(new Set())}>{inspector}</Modal>
+      )}
+      {manageHl && <ManageHighlightsModal base={base} highlights={highlights} counts={hlCounts} send={send} onClose={() => setManageHl(false)} />}
+      {tagging && (
+        <HighlightGuestsModal base={base} guests={tagging} highlights={highlights} byGuest={byGuest} canManage={me.canEditLayout} send={send}
+          onClose={() => setTagging(null)}
+          onDone={(text) => { setTagging(null); setSelectedGuests(new Set()); setMsg({ kind: "info", text }); }} />
       )}
       {generate !== null && (
         <GenerateTablesModal suggested={generate} clones={d.clones} onClose={() => setGenerate(null)} onCreate={generateTables} />

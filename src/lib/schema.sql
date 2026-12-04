@@ -509,6 +509,30 @@ CREATE INDEX IF NOT EXISTS idx_pickup_collections_event ON pickup_collections(ev
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pickup_collections_invitee ON pickup_collections(item_id, invitee_id) WHERE invitee_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pickup_collections_group ON pickup_collections(item_id, group_id) WHERE group_id IS NOT NULL;
 
+-- Guest highlights (Seating tab): planner-named markers such as "Wheelchair access" or "Nut allergy",
+-- each with a color, and which guests carry them (with an optional note per guest). Never shown to
+-- guests; used on the floor plan and the venue sheet export.
+CREATE TABLE IF NOT EXISTS guest_highlights (
+  id TEXT PRIMARY KEY,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  order_index INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+);
+CREATE INDEX IF NOT EXISTS idx_guest_highlights_event ON guest_highlights(event_id);
+
+CREATE TABLE IF NOT EXISTS guest_highlight_marks (
+  highlight_id TEXT NOT NULL REFERENCES guest_highlights(id) ON DELETE CASCADE,
+  invitee_id TEXT NOT NULL REFERENCES invitees(id) ON DELETE CASCADE,
+  event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  note TEXT,
+  marked_by TEXT,
+  marked_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  PRIMARY KEY (highlight_id, invitee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_guest_highlight_marks_event ON guest_highlight_marks(event_id);
+
 -- Which versions of this file (by hash) have been applied — see ensureSchema in db.ts. A fresh
 -- instance checks this one row instead of re-running every statement above, which used to take an
 -- exclusive lock on each altered table on every cold start.

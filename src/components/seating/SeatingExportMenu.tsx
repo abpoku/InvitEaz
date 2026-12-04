@@ -8,11 +8,12 @@ type Option = { key: string; label: string; hint: string; run: () => Promise<voi
 
 /** Exports: the floor plan as an image, and the seating list by guest name (for escort cards) or by
  * table (for the venue), each as PDF / Excel / CSV via the shared table exporter. */
-export function SeatingExportMenu({ eventName, floorRef, byName, byTable }: {
+export function SeatingExportMenu({ eventName, floorRef, byName, byTable, venue }: {
   eventName: string;
   floorRef: React.RefObject<HTMLDivElement>;
   byName: () => ExportDoc;
   byTable: () => ExportDoc;
+  venue?: () => ExportDoc;   // highlighted guests by table, when the event has highlights
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,12 +43,17 @@ export function SeatingExportMenu({ eventName, floorRef, byName, byTable }: {
 
   const doc = (fn: () => ExportDoc, f: ExportFormat) => () => exportDoc(fn(), f);
   const options: Option[] = [
-    { key: "floor", label: "Floor plan (PNG)", hint: "The layout as an image", run: floorImage },
+    { key: "floor", label: "Floor plan (PNG)", hint: "The layout as an image, as shown (highlights included)", run: floorImage },
     { key: "name-pdf", label: "Guests A–Z with table (PDF)", hint: "For escort cards or a welcome table", run: doc(byName, "pdf") },
     { key: "name-xlsx", label: "Guests A–Z with table (Excel)", hint: "For a place-card printer", run: doc(byName, "xlsx") },
     { key: "name-csv", label: "Guests A–Z with table (CSV)", hint: "For Google Sheets or other tools", run: doc(byName, "csv") },
     { key: "table-pdf", label: "Guests by table (PDF)", hint: "For the venue or caterer", run: doc(byTable, "pdf") },
     { key: "table-xlsx", label: "Guests by table (Excel)", hint: "One section per table", run: doc(byTable, "xlsx") },
+    ...(venue ? [
+      { key: "venue-pdf", label: "Venue sheet: highlighted guests (PDF)", hint: "Special needs by table, with notes", run: doc(venue, "pdf") },
+      { key: "venue-xlsx", label: "Venue sheet: highlighted guests (Excel)", hint: "Uses the highlights picked above the floor", run: doc(venue, "xlsx") },
+      { key: "venue-csv", label: "Venue sheet: highlighted guests (CSV)", hint: "For Google Sheets or other tools", run: doc(venue, "csv") },
+    ] : []),
   ];
 
   async function run(o: Option) {
