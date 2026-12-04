@@ -4,7 +4,7 @@ import { getEventById } from "@/lib/models/events";
 import { getTicketingSummary } from "@/lib/models/ticketing";
 import {
   CLONE_FIELD, guestEntitlement, householdEntitlement, normalizePickupRule,
-  type PickupGuest, type PickupRule,
+  type PickupGuest, type PickupLine, type PickupRule,
 } from "@/lib/pickups";
 
 /** Pickups (Overview → Pickups): items guests collect at check-in, how many each gets, and what was
@@ -171,21 +171,70 @@ export function computeEntries(items: PickupItem[], guests: PickupGuest[], colle
   return { byGuest, byParty };
 }
 
+/** One row of an item's breakdown: how many guests/households it covers, how many people that is,
+ * how many items they need, how many are held until paid and how many were handed out. */
+export interface PickupTally { recipients: number; people: number; qty: number; held: number; handedOut: number }
+
+export interface PickupTotals extends PickupTally {
+  needed: number;
+  /** Per part of the rule (condition index, -1 = everyone else), in rule order, including parts
+   * nobody matches yet. Recipients here counts everyone that part applies to, even at 0 each. */
+  byRule: ({ line: number } & PickupTally)[];
+  /** Per clone (clone id, "" = no clone), only when the event has clones and someone needs the item. */
+  byClone: ({ cloneId: string } & PickupTally)[];
+}
+
+const emptyTally = (): PickupTally => ({ recipients: 0, people: 0, qty: 0, held: 0, handedOut: 0 });
+
 /** The Overview card's numbers per item: how many to prepare (everyone eligible today), for how
- * many guests/households, how many are held until paid, and how many have been handed out. */
-export async function pickupTotals(eventId: string) {
+ * many guests/households, how many are held until paid, and how many have been handed out — overall,
+ * by which part of the rule decided it, and by clone. Same quantities as computeEntries. */
+export async function pickupTotals(eventId: string): Promise<Record<string, PickupTotals>> {
   const [items, guests, collections] = await Promise.all([listPickupItems(eventId), loadPickupGuests(eventId, null), listCollections(eventId)]);
-  const { byGuest, byParty } = computeEntries(items, guests, collections);
-  const all = [...Array.from(byGuest.values()), ...Array.from(byParty.values())].flat();
-  return Object.fromEntries(items.map((it) => {
-    const mine = all.filter((e) => e.itemId === it.id);
-    return [it.id, {
-      needed: mine.reduce((s, e) => s + e.qty, 0),
-      recipients: mine.filter((e) => e.qty > 0).length,
-      held: mine.filter((e) => e.held).reduce((s, e) => s + e.qty, 0),
-      handedOut: mine.reduce((s, e) => s + (e.collected?.quantity || 0), 0),
-    }];
-  }));
+  const collected = new Map<string, number>();
+  for (const c of collections) collected.set(`${c.itemId}:${c.inviteeId ? `i:${c.inviteeId}` : `g:${c.groupId}`}`, c.quantity);
+  const parties = new Map<string, PickupGuest[]>();
+  for (const g of guests) parties.set(partyKeyOf(g), [...(parties.get(partyKeyOf(g)) || []), g]);
+  const hasClones = guests.some((g) => g.values[CLONE_FIELD]);
+
+  const out: Record<string, PickupTotals> = {};
+  for (const item of items) {
+    const total = emptyTally();
+    const byRule = new Map<number, PickupTally>([...item.rule.conditions.map((_, i) => i), -1].map((i) => [i, emptyTally()]));
+    const byClone = new Map<string, PickupTally>();
+    const add = (line: PickupLine, cloneId: string, handed: number) => {
+      if (line.people === 0 && handed === 0) return; // not eligible, nothing collected
+      const ruleRow = byRule.get(line.ruleLine)!;
+      const rows = [total, ruleRow];
+      if (line.qty > 0 || handed > 0) {
+        if (!byClone.has(cloneId)) byClone.set(cloneId, emptyTally());
+        rows.push(byClone.get(cloneId)!);
+      }
+      for (const t of rows) {
+        // The rule rows count everyone a part applies to (so "Child: 0 each" still shows its children);
+        // the overall and clone rows count only those actually getting something.
+        if (line.qty > 0 || (t === ruleRow && line.people > 0)) { t.recipients += 1; t.people += line.people; }
+        t.qty += line.qty;
+        t.held += line.held ? line.qty : 0;
+        t.handedOut += handed;
+      }
+    };
+    if (item.rule.per === "guest") {
+      for (const g of guests) add(guestEntitlement(item.rule, g), g.values[CLONE_FIELD] || "", collected.get(`${item.id}:i:${g.id}`) || 0);
+    } else {
+      for (const [key, members] of Array.from(parties.entries())) {
+        const grouped = !!members[0].groupId;
+        add(householdEntitlement(item.rule, members), members[0].values[CLONE_FIELD] || "", collected.get(`${item.id}:${grouped ? `g:${key}` : `i:${key}`}`) || 0);
+      }
+    }
+    out[item.id] = {
+      ...total,
+      needed: total.qty,
+      byRule: Array.from(byRule.entries()).map(([line, t]) => ({ line, ...t })),
+      byClone: hasClones ? Array.from(byClone.entries()).map(([cloneId, t]) => ({ cloneId, ...t })) : [],
+    };
+  }
+  return out;
 }
 
 /** Record items as handed out (quantity = what they're entitled to right now) or undo that.

@@ -82,30 +82,45 @@ function eligible(rule: PickupRule, g: PickupGuest): boolean {
   return rule.onlyAttending ? g.status === "attending" : true;
 }
 
-export interface PickupLine { qty: number; held: boolean; reason: string | null }
+/** `ruleLine` = which part of the rule decided the number: the index of the matching condition, or
+ * -1 for the base amount ("Everyone else"). `people` = how many guests it covers (a party RSVP's
+ * size for a per-guest item; the members going for a household item). */
+export interface PickupLine { qty: number; held: boolean; reason: string | null; ruleLine: number; people: number }
+
+const NONE: PickupLine = { qty: 0, held: false, reason: null, ruleLine: -1, people: 0 };
 
 /** One guest's share of a per-guest item. */
 export function guestEntitlement(rule: PickupRule, g: PickupGuest): PickupLine {
-  if (rule.per !== "guest" || !eligible(rule, g)) return { qty: 0, held: false, reason: null };
-  const hit = rule.conditions.find((c) => conditionMatches(c, g.values));
+  if (rule.per !== "guest" || !eligible(rule, g)) return NONE;
+  const ruleLine = rule.conditions.findIndex((c) => conditionMatches(c, g.values));
+  const hit = ruleLine >= 0 ? rule.conditions[ruleLine] : undefined;
   let base = rule.qty;
   if (!hit && rule.qtyField) base = clampQty(g.values[rule.qtyField] || 0);
   const each = hit ? hit.qty : base;
-  const qty = each * (g.status === "attending" ? Math.max(1, g.partySize) : 1);
+  const people = g.status === "attending" ? Math.max(1, g.partySize) : 1;
+  const qty = each * people;
   const held = qty > 0 && rule.requirePaid && g.paid === false;
-  return { qty, held, reason: held ? "Balance not paid" : null };
+  return { qty, held, reason: held ? "Balance not paid" : null, ruleLine, people };
 }
 
 /** A household's (or an ungrouped guest's) share of a per-household item: once per party, using the
  * first condition any eligible member matches. */
 export function householdEntitlement(rule: PickupRule, members: PickupGuest[]): PickupLine {
-  if (rule.per !== "household") return { qty: 0, held: false, reason: null };
+  if (rule.per !== "household") return NONE;
   const going = members.filter((m) => eligible(rule, m));
-  if (!going.length) return { qty: 0, held: false, reason: null };
-  const hit = rule.conditions.find((c) => going.some((m) => conditionMatches(c, m.values)));
-  const qty = hit ? hit.qty : rule.qty;
+  if (!going.length) return NONE;
+  const ruleLine = rule.conditions.findIndex((c) => going.some((m) => conditionMatches(c, m.values)));
+  const qty = ruleLine >= 0 ? rule.conditions[ruleLine].qty : rule.qty;
   const held = qty > 0 && rule.requirePaid && going.some((m) => m.paid === false);
-  return { qty, held, reason: held ? "Balance not paid" : null };
+  const people = going.reduce((s, m) => s + (m.status === "attending" ? Math.max(1, m.partySize) : 1), 0);
+  return { qty, held, reason: held ? "Balance not paid" : null, ruleLine, people };
+}
+
+/** The part of a rule a breakdown row stands for: a condition, or the base amount (`index` -1). */
+export function ruleLineLabel(rule: PickupRule, index: number, labelOf: (field: string) => string, valueLabel: (field: string, value: string) => string): string {
+  const c = index >= 0 ? rule.conditions[index] : null;
+  if (c) return `${labelOf(c.field)} is ${valueLabel(c.field, c.value)}`;
+  return rule.conditions.length ? "Everyone else" : "Everyone";
 }
 
 /** Plain-English summary of a rule for the card, given label lookups. */

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DEFAULT_PICKUP_RULE, describeRule, PICKUP_LIMITS, type PickupCondition, type PickupRule } from "@/lib/pickups";
+import { CLONE_FIELD, DEFAULT_PICKUP_RULE, describeRule, PICKUP_LIMITS, ruleLineLabel, type PickupCondition, type PickupRule } from "@/lib/pickups";
 
 interface Item { id: string; name: string; description: string | null; rule: PickupRule; active: boolean }
 interface FieldOption { key: string; label: string; kind: "choice" | "checkbox" | "number"; options: { value: string; label: string }[]; isTicket?: boolean }
-interface Totals { needed: number; recipients: number; held: number; handedOut: number }
+interface Tally { recipients: number; people: number; qty: number; held: number; handedOut: number }
+interface Totals extends Tally { needed: number; byRule: ({ line: number } & Tally)[]; byClone: ({ cloneId: string } & Tally)[] }
 export interface PickupsPayload { items: Item[]; totals: Record<string, Totals>; fields: FieldOption[] }
 
 type Draft = { id?: string; name: string; description: string; rule: PickupRule };
@@ -40,6 +41,8 @@ export function PickupsManager({ eventId, canEdit, ticketing, initial }: { event
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setClosed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const field = (key: string) => data.fields.find((f) => f.key === key);
   const labelOf = (key: string) => field(key)?.label || "A removed field";
@@ -112,12 +115,21 @@ export function PickupsManager({ eventId, canEdit, ticketing, initial }: { event
                 {t && it.active && (
                   <dl className="grid shrink-0 grid-cols-2 gap-x-4 gap-y-0.5 text-right text-xs">
                     <dt className="text-ink-faint">To prepare</dt><dd className="font-serif text-base text-ink tabular-nums">{t.needed}</dd>
-                    <dt className="text-ink-faint">{it.rule.per === "household" ? "Households" : "Guests"}</dt><dd className="text-ink tabular-nums">{t.recipients}</dd>
+                    <dt className="text-ink-faint">{it.rule.per === "household" ? "Households" : "Guests"}</dt><dd className="text-ink tabular-nums">{it.rule.per === "household" ? t.recipients : t.people ?? t.recipients}</dd>
                     <dt className="text-ink-faint">Handed out</dt><dd className="text-moss-600 tabular-nums">{t.handedOut}</dd>
                     {t.held > 0 && <><dt className="text-ink-faint">Held (unpaid)</dt><dd className="text-wine-700 tabular-nums">{t.held}</dd></>}
                   </dl>
                 )}
               </div>
+              {t && it.active && t.byRule && (
+                <div className="mt-3 border-t border-paper-line pt-2">
+                  <button onClick={() => toggle(it.id)} aria-expanded={!closed.has(it.id)} className="flex items-center gap-1 text-xs font-medium text-ink-soft hover:text-ink">
+                    <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", closed.has(it.id) && "-rotate-90")} aria-hidden="true" />
+                    Breakdown
+                  </button>
+                  {!closed.has(it.id) && <Breakdown item={it} totals={t} ruleLabel={(i) => ruleLineLabel(it.rule, i, labelOf, valueLabel)} cloneLabel={(id) => (id ? valueLabel(CLONE_FIELD, id) : "No clone")} />}
+                </div>
+              )}
               {canEdit && (
                 <div className="mt-2 flex flex-wrap items-center gap-1">
                   <button disabled={busy} onClick={() => setDraft({ id: it.id, name: it.name, description: it.description || "", rule: { ...it.rule, conditions: it.rule.conditions.map((c) => ({ ...c })) } })} className="btn-ghost px-2 py-1 text-sm">Edit</button>
@@ -137,6 +149,122 @@ export function PickupsManager({ eventId, canEdit, ticketing, initial }: { event
           &quot;To prepare&quot; counts everyone who qualifies right now, including anyone held until paid; it updates as RSVPs come in.
           A party RSVP (&quot;party of 3&quot;) counts as 3 guests.
         </p>
+      )}
+    </div>
+  );
+}
+
+/** An item's "to prepare" split by the part of its rule that decided each guest's number (so the
+ * planner can put together e.g. 20 VIP packs and 64 standard ones), then by clone when the event has
+ * clones (so each clone's table can be stocked separately). */
+function Breakdown({ item, totals, ruleLabel, cloneLabel }: {
+  item: Item; totals: Totals; ruleLabel: (line: number) => string; cloneLabel: (id: string) => string;
+}) {
+  const household = item.rule.per === "household";
+  const who = (t: Tally) => household
+    ? `${t.recipients} ${t.recipients === 1 ? "household" : "households"}${t.people ? ` (${t.people} ${t.people === 1 ? "guest" : "guests"})` : ""}`
+    : `${t.people} ${t.people === 1 ? "guest" : "guests"}`;
+  const each = (line: number) => {
+    if (line >= 0) return String(item.rule.conditions[line]?.qty ?? 0);
+    return item.rule.qtyField && !household ? "varies" : String(item.rule.qty);
+  };
+  const rules = totals.byRule.length > 1 ? totals.byRule : totals.byRule.filter((r) => r.recipients > 0);
+  const anyHeld = totals.held > 0;
+  const head = "whitespace-nowrap px-2 py-1.5 font-normal text-ink-faint";
+  const cell = "whitespace-nowrap px-2 py-1.5 tabular-nums";
+  const clones = [...totals.byClone].sort((a, b) => (a.cloneId ? 0 : 1) - (b.cloneId ? 0 : 1) || cloneLabel(a.cloneId).localeCompare(cloneLabel(b.cloneId)));
+  const fmtEach = (line: number) => (each(line) === "varies" ? "a varying number" : `${each(line)} each`);
+
+  return (
+    <div className="mt-2 space-y-3">
+      {/* Phones: one stacked line per row, so "to prepare" is never scrolled out of view. */}
+      <ul className="divide-y divide-paper-line/60 text-sm sm:hidden">
+        {rules.map((r) => (
+          <li key={r.line} className={cn("py-1.5", r.recipients === 0 && "text-ink-faint")}>
+            <div className="flex justify-between gap-3"><span>{ruleLabel(r.line)}</span><span className="font-medium tabular-nums">{r.qty}</span></div>
+            <p className="text-xs text-ink-faint">
+              {who(r)} · {fmtEach(r.line)}{r.handedOut > 0 && <> · <span className="text-moss-600">{r.handedOut} handed out</span></>}{r.held > 0 && <> · <span className="text-wine-700">{r.held} held</span></>}
+            </p>
+          </li>
+        ))}
+        <li className="flex justify-between gap-3 py-1.5 font-medium">
+          <span>Total <span className="font-normal text-ink-faint">· {who(totals)}</span></span><span className="tabular-nums">{totals.qty}</span>
+        </li>
+      </ul>
+      {clones.length > 0 && (
+        <div className="sm:hidden">
+          <p className="text-xs text-ink-faint">By clone</p>
+          <ul className="divide-y divide-paper-line/60 text-sm">
+            {clones.map((c) => (
+              <li key={c.cloneId || "none"} className="py-1.5">
+                <div className="flex justify-between gap-3"><span>{cloneLabel(c.cloneId)}</span><span className="font-medium tabular-nums">{c.qty}</span></div>
+                <p className="text-xs text-ink-faint">{who(c)} · <span className="text-moss-600">{c.handedOut} handed out</span> · {Math.max(0, c.qty - c.handedOut)} still to hand out</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="hidden w-0 min-w-full overflow-x-auto sm:block">
+        <table className="w-full min-w-[26rem] text-left text-sm">
+          <thead className="text-xs">
+            <tr className="border-b border-paper-line">
+              <th className={head}>Who</th>
+              <th className={head}>{household ? "Households" : "Guests"}</th>
+              <th className={cn(head, "text-right")}>Each</th>
+              <th className={cn(head, "text-right")}>To prepare</th>
+              <th className={cn(head, "text-right")}>Handed out</th>
+              {anyHeld && <th className={cn(head, "text-right")}>Held</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rules.map((r) => (
+              <tr key={r.line} className={cn("border-b border-paper-line/60", r.recipients === 0 && "text-ink-faint")}>
+                <td className="px-2 py-1.5">{ruleLabel(r.line)}</td>
+                <td className={cell}>{who(r)}</td>
+                <td className={cn(cell, "text-right")}>{each(r.line)}</td>
+                <td className={cn(cell, "text-right font-medium")}>{r.qty}</td>
+                <td className={cn(cell, "text-right text-moss-600")}>{r.handedOut}</td>
+                {anyHeld && <td className={cn(cell, "text-right text-wine-700")}>{r.held || ""}</td>}
+              </tr>
+            ))}
+            <tr className="font-medium">
+              <td className="px-2 py-1.5">Total</td>
+              <td className={cell}>{who(totals)}</td>
+              <td />
+              <td className={cn(cell, "text-right")}>{totals.qty}</td>
+              <td className={cn(cell, "text-right text-moss-600")}>{totals.handedOut}</td>
+              {anyHeld && <td className={cn(cell, "text-right text-wine-700")}>{totals.held}</td>}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {clones.length > 0 && (
+        <div className="hidden w-0 min-w-full overflow-x-auto sm:block">
+          <table className="w-full min-w-[26rem] text-left text-sm">
+            <thead className="text-xs">
+              <tr className="border-b border-paper-line">
+                <th className={head}>By clone</th>
+                <th className={head}>{household ? "Households" : "Guests"}</th>
+                <th className={cn(head, "text-right")}>To prepare</th>
+                <th className={cn(head, "text-right")}>Handed out</th>
+                <th className={cn(head, "text-right")}>Still to hand out</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clones.map((c) => (
+                <tr key={c.cloneId || "none"} className="border-b border-paper-line/60 last:border-0">
+                  <td className="px-2 py-1.5">{cloneLabel(c.cloneId)}</td>
+                  <td className={cell}>{who(c)}</td>
+                  <td className={cn(cell, "text-right font-medium")}>{c.qty}</td>
+                  <td className={cn(cell, "text-right text-moss-600")}>{c.handedOut}</td>
+                  <td className={cn(cell, "text-right")}>{Math.max(0, c.qty - c.handedOut)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

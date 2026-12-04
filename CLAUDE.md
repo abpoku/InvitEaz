@@ -136,6 +136,10 @@ a base `qty` (or `qtyField`, a number field's value), ordered `conditions` (`{fi
   (`__ticked`/`__not_ticked`, see `isTicked`). Per-guest amounts are multiplied by an attending party
   size; per-household items count once per group (an ungrouped guest is their own party, keyed by their
   id), using the first condition any eligible member matches. Declined guests never get anything.
+- The card's **breakdown** (per item, `pickupTotals()` → `byRule` / `byClone`): what to prepare split by
+  the part of the rule that decided each guest's number (`PickupLine.ruleLine`: condition index, -1 =
+  everyone else; rows nobody matches still show), then by clone with what's still to hand out. Guest
+  counts are people (`PickupLine.people`, party RSVPs counted in full). Phones get stacked rows.
 - `requirePaid` holds an item while the party's ticket balance (household's if grouped) is above zero.
 - Handouts are `pickup_collections` (one row per item per invitee, or per group for household items;
   partial unique indexes), recorded with the quantity owed at that moment. `setCollected` re-derives
