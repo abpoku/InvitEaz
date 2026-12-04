@@ -90,6 +90,15 @@ function coreAliases(field: InviteeFieldLike): string[] {
 
 /** Best-guess mapping from raw file headers to field targets — "first_name" | "last_name" |
  * "full_name" | "group_leader" | a field.key, or absent when a header doesn't match anything. */
+/** An uploaded Adult/Child cell that means "not an adult". Planners often relabel this column
+ * (e.g. "Adult/Child/Toddler") and fill in values like "Toddler" or "Infant"; those used to be read
+ * as Adult because only the exact word "child" counted. Anything unrecognised still means Adult. */
+export function isChildValue(raw: string): boolean {
+  const v = raw.trim().toLowerCase();
+  if (["no", "false", "0", "n"].includes(v)) return true;
+  return /\b(child|children|kids?|minor|toddlers?|infants?|bab(y|ies)|youth|teens?|junior|under ?\d+)\b/.test(v);
+}
+
 export function guessColumnMap(headers: string[], fields: InviteeFieldLike[], nameFormat: InviteeNameFormat): Record<string, string> {
   const alias = new Map<string, string>();
 
@@ -212,7 +221,7 @@ function buildRow(
     phone,
     groupName,
     groupLeader: ["yes", "true", "1", "leader"].includes(groupLeaderRaw),
-    isAdult: !["child", "no", "false", "0"].includes(isAdultRaw),
+    isAdult: !isChildValue(isAdultRaw),
     plusOneAllowed,
     notes,
     customFields,
