@@ -16,6 +16,7 @@ import { RequestsPanel } from "./RequestsPanel";
 import { SeatingSummary } from "./SeatingSummary";
 import { GenerateTablesModal, type GenerateSpec } from "./GenerateTablesModal";
 import { SeatingExportMenu } from "./SeatingExportMenu";
+import type { CardsDoc } from "@/lib/table-cards-export";
 import { TableListView } from "./TableListView";
 import { DrawToolbar, HistoryButtons } from "./DrawToolbar";
 import { FloatingInspector } from "./FloatingInspector";
@@ -659,6 +660,22 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
     };
   };
 
+  // The same tables as cards (like the Tables list), for the printed PDF.
+  const byTableCards = (): CardsDoc => {
+    const unseated = myGuests.filter((g) => !g.table_id && g.rsvp_status === "attending");
+    const guest = (g: (typeof myGuests)[number]) => ({ name: fullName(g.first_name, g.last_name), party: seatsFor(g) });
+    return {
+      title: "Seating — by table", context, fileBase: `${eventName}-seating-by-table`,
+      cards: [
+        ...[...tables].sort(byLabel).map((t) => ({
+          title: t.label, badge: `${d?.usage[t.id]?.seats || 0}/${t.capacity ?? "∞"}`,
+          guests: (guestsAt.get(t.id) || []).map(guest),
+        })),
+        ...(unseated.length ? [{ title: "Attending, no table yet", badge: String(unseated.length), guests: unseated.map(guest), overflow: true }] : []),
+      ],
+    };
+  };
+
   const venue = (): ExportDoc => {
     const shown = highlights.filter((h) => activeHl.has(h.id));
     const sections = venueSheet(d?.guests || [], byGuest, activeHl, [...tables].sort(byLabel));
@@ -741,7 +758,7 @@ export function SeatingManager({ eventId, eventName }: { eventId: string; eventN
             ))}
           </div>
           {me.canEditLayout && <AddMenu onAdd={addOne} onSeveral={() => setGenerate(Math.max(1, Math.ceil((summary.attendingSeats - summary.capacity) / summary.typicalSize)))} />}
-          <SeatingExportMenu eventName={eventName} floorRef={floorRef} byName={byName} byTable={byTable} venue={highlights.length ? venue : undefined} />
+          <SeatingExportMenu eventName={eventName} floorRef={floorRef} byName={byName} byTable={byTable} byTableCards={byTableCards} venue={highlights.length ? venue : undefined} />
         </div>
       </div>
 

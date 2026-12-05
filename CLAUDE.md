@@ -517,6 +517,10 @@ per invitee; `seating_requests` holds clone planners' pending changes.
   the highlighted ones, fades tables with none and draws `FloorKey` on the floor, so Export → Floor plan
   (PNG) is the uncluttered venue view. Export → Venue sheet (PDF/Excel/CSV) lists highlighted guests by
   table with notes, using the same picks. Display state only, never saved.
+- **Guests by table (PDF)** is cards, not a table: `lib/table-cards-export.ts` (`layoutCardPages`) sizes
+  every card from the longest table so a whole number of cards fits each A4 page (10 a table → 6 a page)
+  and none breaks across pages; longer lists ("no table yet", a huge table) continue on "(cont.)" cards.
+  Excel/CSV still use `table-export.ts`.
 - **Inspector placement** (`FloatingInspector` + pure `choosePanelSpot`): it must never cover the
   selected item's on-screen footprint (chairs, door arcs and handles included); it picks a clear corner
   or a spot beside the item, can be dragged by its grip (dropped on the item → nearest clear spot),

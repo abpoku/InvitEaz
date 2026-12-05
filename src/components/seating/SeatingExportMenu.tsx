@@ -3,16 +3,18 @@
 import { useEffect, useRef, useState } from "react";
 import { exportDoc, type ExportDoc, type ExportFormat } from "@/lib/table-export";
 import { slugify } from "@/lib/utils";
+import { printTableCards, type CardsDoc } from "@/lib/table-cards-export";
 
 type Option = { key: string; label: string; hint: string; run: () => Promise<void> };
 
 /** Exports: the floor plan as an image, and the seating list by guest name (for escort cards) or by
  * table (for the venue), each as PDF / Excel / CSV via the shared table exporter. */
-export function SeatingExportMenu({ eventName, floorRef, byName, byTable, venue }: {
+export function SeatingExportMenu({ eventName, floorRef, byName, byTable, byTableCards, venue }: {
   eventName: string;
   floorRef: React.RefObject<HTMLDivElement>;
   byName: () => ExportDoc;
   byTable: () => ExportDoc;
+  byTableCards: () => CardsDoc;   // the PDF: one card per table, laid out to fit A4 pages
   venue?: () => ExportDoc;   // highlighted guests by table, when the event has highlights
 }) {
   const [open, setOpen] = useState(false);
@@ -47,7 +49,7 @@ export function SeatingExportMenu({ eventName, floorRef, byName, byTable, venue 
     { key: "name-pdf", label: "Guests A–Z with table (PDF)", hint: "For escort cards or a welcome table", run: doc(byName, "pdf") },
     { key: "name-xlsx", label: "Guests A–Z with table (Excel)", hint: "For a place-card printer", run: doc(byName, "xlsx") },
     { key: "name-csv", label: "Guests A–Z with table (CSV)", hint: "For Google Sheets or other tools", run: doc(byName, "csv") },
-    { key: "table-pdf", label: "Guests by table (PDF)", hint: "For the venue or caterer", run: doc(byTable, "pdf") },
+    { key: "table-pdf", label: "Guests by table (PDF)", hint: "One card per table, sized to fit A4 pages", run: async () => printTableCards(byTableCards()) },
     { key: "table-xlsx", label: "Guests by table (Excel)", hint: "One section per table", run: doc(byTable, "xlsx") },
     ...(venue ? [
       { key: "venue-pdf", label: "Venue sheet: highlighted guests (PDF)", hint: "Special needs by table, with notes", run: doc(venue, "pdf") },
